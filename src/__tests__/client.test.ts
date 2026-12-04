@@ -166,20 +166,16 @@ describe("SDK utilities", () => {
 
   it("verifies HollyHR webhook signatures with replay tolerance", async () => {
     const payload = JSON.stringify({ event: "person.created" });
-    const timestamp = new Date().toISOString();
-    const webhookId = "evt_123";
+    const timestamp = String(Math.floor(Date.now() / 1000));
     const secret = "whsec_test";
-    const signature = createHmac("sha256", secret)
-      .update(`${webhookId}.${timestamp}.${payload}`)
-      .digest("hex");
+    const signature = createHmac("sha256", secret).update(`${timestamp}.${payload}`).digest("hex");
 
     await expect(
       verifyWebhookSignature({
         payload,
         secret,
-        webhookIdHeader: webhookId,
         timestampHeader: timestamp,
-        signatureHeader: `v1=${signature}`,
+        signatureHeader: `v1=${"0".repeat(64)},v1=${signature}`,
       }),
     ).resolves.toBe(true);
 
@@ -187,8 +183,7 @@ describe("SDK utilities", () => {
       verifyWebhookSignature({
         payload,
         secret,
-        webhookIdHeader: webhookId,
-        timestampHeader: "2020-01-01T00:00:00.000Z",
+        timestampHeader: "1577836800",
         signatureHeader: `v1=${signature}`,
       }),
     ).resolves.toBe(false);

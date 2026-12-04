@@ -1,6 +1,6 @@
 {
   "name": "@hollyhr/api-client",
-  "version": "0.1.0-preview.6",
+  "version": "0.1.0-preview.7",
   "description": "Official TypeScript client for the HollyHR public API.",
   "type": "module",
   "sideEffects": false,
@@ -52,6 +52,7 @@
   "devDependencies": {
     "@types/node": "22.14.0",
     "typescript": "~5.8.3",
-    "vitest": "4.1.10"
+    "vitest": "4.1.10",
+    "yaml": "2.9.0"
   }
 }

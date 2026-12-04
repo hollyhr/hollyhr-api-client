@@ -7,7 +7,7 @@ import { createHollyHrApiClient, createIdempotencyKey } from "@hollyhr/api-clien
 const token = process.env.HOLLYHR_API_TOKEN;
 const baseUrl = process.env.HOLLYHR_API_BASE_URL;
 const personId = process.env.HOLLYHR_PERSON_ID;
-const jobTitle = process.env.HOLLYHR_JOB_TITLE ?? "People Lead";
+const preferredName = process.env.HOLLYHR_PREFERRED_NAME ?? "Addie";
 
 if (!token || !baseUrl || !personId) {
   throw new Error(
@@ -35,7 +35,7 @@ const updated = await hollyhr.patch("/people/{personId}", {
   pathParams: { personId },
   ifMatch: current.etag,
   idempotencyKey: createIdempotencyKey("update_person"),
-  body: { job_title: jobTitle },
+  body: { preferred_name: preferredName },
 });
 
 console.log(
