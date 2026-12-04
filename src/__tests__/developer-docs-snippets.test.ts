@@ -236,7 +236,7 @@ describe.skipIf(!existsSync(DOCS))("developer docs SDK snippets", () => {
       for (const block of docsBlocks(readFileSync(path.join(DOCS, page), "utf8"))) {
         // The reader's own values: their origin, key and the ids they paste.
         const code = block.code
-          .replace(/https:\/\/(?:\{workspace\}|sandbox|app)\.hollyhr\.com/gu, origin)
+          .replace(/https:\/\/(?:\{workspace\}|sandbox)\.hollyhr\.com/gu, origin)
           .replace(/(HOLLYHR_TIME_OFF_ID=)"paste [^"\n]*"/gu, `$1"${TIME_OFF_ID}"`)
           .replace(/"paste [^"\n]*"/gu, `"${PERSON_ID}"`);
         if (block.lang === "bash") {
