@@ -43,7 +43,8 @@ tags:
     description: Reusable working-pattern templates, contracted hours, and FTE assignment data.
   - name: Time Off
     description: Time-off records, safe time-off writes and decisions, and public holidays. Stored
-      notes, sickness details, and private decline-response text are excluded.
+      notes, sickness details, and private decline-response text are excluded; a sickness absence is
+      reported as a generic `Absence` with no category.
   - name: Documents
     description: Read-only document metadata; file bytes are not exposed.
   - name: Custom Fields
@@ -65,6 +66,10 @@ components:
     ApiKeyAuth:
       type: http
       scheme: bearer
+      description: HollyHR API-key bearer token. Each credential is attached to one stable
+        organisation-bound programmatic principal, so rotation does not change the actor or its
+        audit identity. Effective access remains the intersection of the key scopes, current
+        principal grant, plan entitlement and runtime controls.
   schemas:
     ErrorEnvelope:
       type: object
@@ -5326,10 +5331,14 @@ components:
           type: string
           pattern: ^[0123456789abcdefghjkmnpqrstvwxyz]{12}$
         category_id:
-          type: string
+          type:
+            - string
+            - "null"
           pattern: ^toc_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$
+          description: Time-off category id, or null for a sickness absence.
         type:
           type: string
+          description: Category name, or `Absence` for a sickness absence.
         start_date:
           type: string
           pattern: ^\d{4}-\d{2}-\d{2}$
@@ -5346,6 +5355,18 @@ components:
         duration_minutes:
           type: integer
           minimum: 0
+        requested_minutes:
+          type:
+            - integer
+            - "null"
+          exclusiveMinimum: 0
+          maximum: 1440
+        balance_seconds:
+          type:
+            - integer
+            - "null"
+          minimum: 0
+          maximum: 9007199254740991
         balance_unit:
           type: string
           enum:
@@ -5449,8 +5470,6 @@ components:
             - remaining_days
             - resets_on
           additionalProperties: false
-        sick_days_taken:
-          type: number
         other_leave_taken:
           type: number
         totals:
@@ -5488,8 +5507,11 @@ components:
             type: object
             properties:
               category_id:
-                type: string
+                type:
+                  - string
+                  - "null"
                 pattern: ^toc_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$
+                description: Time-off category id, or null for a sickness category.
               name:
                 type: string
               unit:
@@ -5497,6 +5519,32 @@ components:
                 enum:
                   - days
                   - hours
+              exact_seconds:
+                type: object
+                properties:
+                  base_allowance:
+                    type: integer
+                  allowance:
+                    type: integer
+                  approved:
+                    type: integer
+                  pending:
+                    type: integer
+                  remaining:
+                    type: integer
+                  ledger_adjustment:
+                    type: integer
+                  projected_proration:
+                    type: integer
+                required:
+                  - base_allowance
+                  - allowance
+                  - approved
+                  - pending
+                  - remaining
+                  - ledger_adjustment
+                  - projected_proration
+                additionalProperties: false
               base_allowance:
                 type: number
               allowance:
@@ -5551,6 +5599,10 @@ components:
                         - hours
                     amount:
                       type: number
+                    amount_seconds:
+                      type:
+                        - integer
+                        - "null"
                     effective_date:
                       type: string
                       pattern: ^\d{4}-\d{2}-\d{2}$
@@ -5643,7 +5695,6 @@ components:
         - person_id
         - leave_year
         - annual_leave
-        - sick_days_taken
         - other_leave_taken
         - totals
         - categories
@@ -5701,8 +5752,6 @@ components:
                 - remaining_days
                 - resets_on
               additionalProperties: false
-            sick_days_taken:
-              type: number
             other_leave_taken:
               type: number
             totals:
@@ -5740,8 +5789,11 @@ components:
                 type: object
                 properties:
                   category_id:
-                    type: string
+                    type:
+                      - string
+                      - "null"
                     pattern: ^toc_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$
+                    description: Time-off category id, or null for a sickness category.
                   name:
                     type: string
                   unit:
@@ -5749,6 +5801,32 @@ components:
                     enum:
                       - days
                       - hours
+                  exact_seconds:
+                    type: object
+                    properties:
+                      base_allowance:
+                        type: integer
+                      allowance:
+                        type: integer
+                      approved:
+                        type: integer
+                      pending:
+                        type: integer
+                      remaining:
+                        type: integer
+                      ledger_adjustment:
+                        type: integer
+                      projected_proration:
+                        type: integer
+                    required:
+                      - base_allowance
+                      - allowance
+                      - approved
+                      - pending
+                      - remaining
+                      - ledger_adjustment
+                      - projected_proration
+                    additionalProperties: false
                   base_allowance:
                     type: number
                   allowance:
@@ -5803,6 +5881,10 @@ components:
                             - hours
                         amount:
                           type: number
+                        amount_seconds:
+                          type:
+                            - integer
+                            - "null"
                         effective_date:
                           type: string
                           pattern: ^\d{4}-\d{2}-\d{2}$
@@ -5895,7 +5977,6 @@ components:
             - person_id
             - leave_year
             - annual_leave
-            - sick_days_taken
             - other_leave_taken
             - totals
             - categories
@@ -5917,10 +5998,14 @@ components:
                 type: string
                 pattern: ^lbl_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$
               category_id:
-                type: string
+                type:
+                  - string
+                  - "null"
                 pattern: ^toc_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$
+                description: Time-off category id, or null for a sickness category.
               category_name:
                 type: string
+                description: Category name, or `Absence` for a sickness category.
               entry_type:
                 type: string
                 enum:
@@ -5937,6 +6022,10 @@ components:
                   - hours
               amount:
                 type: number
+              amount_seconds:
+                type:
+                  - integer
+                  - "null"
               effective_date:
                 type: string
                 pattern: ^\d{4}-\d{2}-\d{2}$
@@ -6031,6 +6120,10 @@ components:
             - hours
         amount:
           type: number
+        amount_seconds:
+          type: integer
+          minimum: -9007199254740991
+          maximum: 9007199254740991
         effective_date:
           type: string
           pattern: ^\d{4}-\d{2}-\d{2}$
@@ -6071,6 +6164,10 @@ components:
                 - hours
             amount:
               type: number
+            amount_seconds:
+              type:
+                - integer
+                - "null"
             effective_date:
               type: string
               pattern: ^\d{4}-\d{2}-\d{2}$
@@ -6953,10 +7050,14 @@ components:
                 type: string
                 pattern: ^[0123456789abcdefghjkmnpqrstvwxyz]{12}$
               category_id:
-                type: string
+                type:
+                  - string
+                  - "null"
                 pattern: ^toc_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$
+                description: Time-off category id, or null for a sickness absence.
               type:
                 type: string
+                description: Category name, or `Absence` for a sickness absence.
               start_date:
                 type: string
                 pattern: ^\d{4}-\d{2}-\d{2}$
@@ -6973,6 +7074,18 @@ components:
               duration_minutes:
                 type: integer
                 minimum: 0
+              requested_minutes:
+                type:
+                  - integer
+                  - "null"
+                exclusiveMinimum: 0
+                maximum: 1440
+              balance_seconds:
+                type:
+                  - integer
+                  - "null"
+                minimum: 0
+                maximum: 9007199254740991
               balance_unit:
                 type: string
                 enum:
@@ -7063,10 +7176,14 @@ components:
               type: string
               pattern: ^[0123456789abcdefghjkmnpqrstvwxyz]{12}$
             category_id:
-              type: string
+              type:
+                - string
+                - "null"
               pattern: ^toc_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$
+              description: Time-off category id, or null for a sickness absence.
             type:
               type: string
+              description: Category name, or `Absence` for a sickness absence.
             start_date:
               type: string
               pattern: ^\d{4}-\d{2}-\d{2}$
@@ -7083,6 +7200,18 @@ components:
             duration_minutes:
               type: integer
               minimum: 0
+            requested_minutes:
+              type:
+                - integer
+                - "null"
+              exclusiveMinimum: 0
+              maximum: 1440
+            balance_seconds:
+              type:
+                - integer
+                - "null"
+              minimum: 0
+              maximum: 9007199254740991
             balance_unit:
               type: string
               enum:
@@ -7186,6 +7315,10 @@ components:
         is_to_half_day:
           type: boolean
           default: false
+        requested_minutes:
+          type: integer
+          exclusiveMinimum: 0
+          maximum: 1440
       required:
         - person_id
         - category_id
@@ -7208,6 +7341,12 @@ components:
           type: boolean
         is_to_half_day:
           type: boolean
+        requested_minutes:
+          type:
+            - integer
+            - "null"
+          exclusiveMinimum: 0
+          maximum: 1440
       additionalProperties: false
       description: At least one supported safe time-off field must be provided.
       minProperties: 1
@@ -7229,10 +7368,14 @@ components:
               type: string
               pattern: ^[0123456789abcdefghjkmnpqrstvwxyz]{12}$
             category_id:
-              type: string
+              type:
+                - string
+                - "null"
               pattern: ^toc_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$
+              description: Time-off category id, or null for a sickness absence.
             type:
               type: string
+              description: Category name, or `Absence` for a sickness absence.
             start_date:
               type: string
               pattern: ^\d{4}-\d{2}-\d{2}$
@@ -7249,6 +7392,18 @@ components:
             duration_minutes:
               type: integer
               minimum: 0
+            requested_minutes:
+              type:
+                - integer
+                - "null"
+              exclusiveMinimum: 0
+              maximum: 1440
+            balance_seconds:
+              type:
+                - integer
+                - "null"
+              minimum: 0
+              maximum: 9007199254740991
             balance_unit:
               type: string
               enum:
@@ -7340,10 +7495,14 @@ components:
               type: string
               pattern: ^[0123456789abcdefghjkmnpqrstvwxyz]{12}$
             category_id:
-              type: string
+              type:
+                - string
+                - "null"
               pattern: ^toc_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$
+              description: Time-off category id, or null for a sickness absence.
             type:
               type: string
+              description: Category name, or `Absence` for a sickness absence.
             start_date:
               type: string
               pattern: ^\d{4}-\d{2}-\d{2}$
@@ -7360,6 +7519,18 @@ components:
             duration_minutes:
               type: integer
               minimum: 0
+            requested_minutes:
+              type:
+                - integer
+                - "null"
+              exclusiveMinimum: 0
+              maximum: 1440
+            balance_seconds:
+              type:
+                - integer
+                - "null"
+              minimum: 0
+              maximum: 9007199254740991
             balance_unit:
               type: string
               enum:
@@ -10945,7 +11116,8 @@ paths:
         calculated within the organisation's configured leave year. The response includes
         backwards-compatible annual-leave totals plus category-level allowance, approved usage,
         pending reservations, remaining balance, and the stored duration metadata basis used for the
-        calculation.
+        calculation. A sickness category is reported as `Absence` with a null category_id, and no
+        sick-day total is exposed.
       security:
         - ApiKeyAuth: []
       x-required-scope: time_off:read
@@ -12237,10 +12409,11 @@ paths:
         - Time Off
       summary: List time-off records
       description:
-        Lists time-off requests/bookings. Use sort=updated_at_desc for polling integrations
+        "Lists time-off requests/bookings. Use sort=updated_at_desc for polling integrations
         that must receive the most recently changed records first. Free-text notes and
-        health-adjacent details are not exposed. The optional person_id filter must be an opaque
-        public person id for the same tenant.
+        health-adjacent details are not exposed: a sickness absence is reported as type `Absence`
+        with a null category_id. The optional person_id filter must be an opaque public person id
+        for the same tenant."
       security:
         - ApiKeyAuth: []
       x-required-scope: time_off:read
@@ -12278,7 +12451,13 @@ paths:
             type: string
             minLength: 1
             maxLength: 64
+            description:
+              Case-insensitive match on the public `type`. A sickness absence matches `Absence`,
+              never its category name.
           required: false
+          description:
+            Case-insensitive match on the public `type`. A sickness absence matches `Absence`,
+            never its category name.
           name: type
           in: query
         - schema:
@@ -16350,7 +16529,8 @@ paths:
         - Webhooks
       summary: Update a webhook
       description: Updates webhook name, URL, subscribed events, or active/disabled status. Requires
-        Idempotency-Key and If-Match headers. Signing secrets are not returned.
+        Idempotency-Key and either If-Match or HollyHR-Resource-If-Match. Signing secrets are not
+        returned.
       security:
         - ApiKeyAuth: []
       x-required-scope: webhooks:manage
@@ -16379,16 +16559,27 @@ paths:
           in: header
         - schema:
             type: string
-            description:
-              Required for conditional updates. Use the exact HollyHR-Resource-ETag returned by the
-              corresponding resource GET endpoint. The standard ETag remains available for HTTP
-              cache validation and may be weakened by a hosting layer.
-          required: true
-          description:
-            Required for conditional updates. Use the exact HollyHR-Resource-ETag returned by the
-            corresponding resource GET endpoint. The standard ETag remains available for HTTP cache
-            validation and may be weakened by a hosting layer.
+            description: Standard conditional-write validator. Supply either this header or
+              HollyHR-Resource-If-Match using the exact HollyHR-Resource-ETag returned by the
+              webhook GET endpoint.
+          required: false
+          description: Standard conditional-write validator. Supply either this header or
+            HollyHR-Resource-If-Match using the exact HollyHR-Resource-ETag returned by the webhook
+            GET endpoint.
           name: If-Match
+          in: header
+        - schema:
+            type: string
+            description:
+              Provider-resistant conditional-write validator for hosting paths that consume the
+              standard If-Match header. Supply either this header or If-Match using the exact
+              HollyHR-Resource-ETag returned by the webhook GET endpoint.
+          required: false
+          description:
+            Provider-resistant conditional-write validator for hosting paths that consume the
+            standard If-Match header. Supply either this header or If-Match using the exact
+            HollyHR-Resource-ETag returned by the webhook GET endpoint.
+          name: HollyHR-Resource-If-Match
           in: header
       requestBody:
         required: true
@@ -16445,13 +16636,13 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorEnvelope"
         "412":
-          description: If-Match does not match the current webhook version.
+          description: The supplied resource validator does not match the current webhook version.
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorEnvelope"
         "428":
-          description: If-Match header is required.
+          description: If-Match or HollyHR-Resource-If-Match is required.
           content:
             application/json:
               schema:
@@ -16486,9 +16677,8 @@ paths:
       tags:
         - Webhooks
       summary: Disable a webhook
-      description:
-        Disables one webhook. Requires Idempotency-Key and If-Match headers. The webhook is
-        retained for audit and delivery history.
+      description: Disables one webhook. Requires Idempotency-Key and either If-Match or
+        HollyHR-Resource-If-Match. The webhook is retained for audit and delivery history.
       security:
         - ApiKeyAuth: []
       x-required-scope: webhooks:manage
@@ -16517,16 +16707,27 @@ paths:
           in: header
         - schema:
             type: string
-            description:
-              Required for conditional updates. Use the exact HollyHR-Resource-ETag returned by the
-              corresponding resource GET endpoint. The standard ETag remains available for HTTP
-              cache validation and may be weakened by a hosting layer.
-          required: true
-          description:
-            Required for conditional updates. Use the exact HollyHR-Resource-ETag returned by the
-            corresponding resource GET endpoint. The standard ETag remains available for HTTP cache
-            validation and may be weakened by a hosting layer.
+            description: Standard conditional-write validator. Supply either this header or
+              HollyHR-Resource-If-Match using the exact HollyHR-Resource-ETag returned by the
+              webhook GET endpoint.
+          required: false
+          description: Standard conditional-write validator. Supply either this header or
+            HollyHR-Resource-If-Match using the exact HollyHR-Resource-ETag returned by the webhook
+            GET endpoint.
           name: If-Match
+          in: header
+        - schema:
+            type: string
+            description:
+              Provider-resistant conditional-write validator for hosting paths that consume the
+              standard If-Match header. Supply either this header or If-Match using the exact
+              HollyHR-Resource-ETag returned by the webhook GET endpoint.
+          required: false
+          description:
+            Provider-resistant conditional-write validator for hosting paths that consume the
+            standard If-Match header. Supply either this header or If-Match using the exact
+            HollyHR-Resource-ETag returned by the webhook GET endpoint.
+          name: HollyHR-Resource-If-Match
           in: header
       responses:
         "200":
@@ -16577,13 +16778,13 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorEnvelope"
         "412":
-          description: If-Match does not match the current webhook version.
+          description: The supplied resource validator does not match the current webhook version.
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorEnvelope"
         "428":
-          description: If-Match header is required.
+          description: If-Match or HollyHR-Resource-If-Match is required.
           content:
             application/json:
               schema:
