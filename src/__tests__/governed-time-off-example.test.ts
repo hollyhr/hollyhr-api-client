@@ -114,8 +114,8 @@ describe("governed time-off decision example", () => {
   });
 
   it("rejects a response note longer than the public contract permits", async () => {
-    await expect(runExample({ HOLLYHR_TIME_OFF_RESPONSE_NOTE: "x".repeat(513) })).rejects.toThrow(
-      "512 characters or fewer",
+    await expect(runExample({ HOLLYHR_TIME_OFF_RESPONSE_NOTE: "x".repeat(2001) })).rejects.toThrow(
+      "2,000 characters or fewer",
     );
     expect(sdkMocks.createHollyHrApiClient).not.toHaveBeenCalled();
   });

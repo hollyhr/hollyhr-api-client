@@ -276,39 +276,43 @@ function timingSafeEqual(left: string, right: string): boolean {
   return mismatch === 0;
 }
 
-function signatureValue(header: string): string | undefined {
+/** Every `v1=` signature: there are two while a rotated secret still works. */
+function signatureValues(header: string): string[] {
   return header
     .split(",")
     .map((part) => part.trim())
-    .find((part) => part.startsWith("v1="))
-    ?.slice(3);
+    .filter((part) => part.startsWith("v1="))
+    .map((part) => part.slice(3));
 }
 
+/**
+ * Checks a delivery's `HollyHR-Webhook-Signature`: an HMAC-SHA256 of
+ * `<HollyHR-Webhook-Timestamp>.<raw body>`, where the timestamp is Unix
+ * seconds. Deliveries outside `toleranceSeconds` (default 300) are refused.
+ */
 export async function verifyWebhookSignature(options: {
   readonly payload: string;
   readonly secret: string;
   readonly signatureHeader: string;
   readonly timestampHeader: string;
+  /** @deprecated The event id is not signed; accepted and ignored. */
   readonly webhookIdHeader?: string;
   readonly toleranceSeconds?: number;
 }): Promise<boolean> {
-  const expectedSignature = signatureValue(options.signatureHeader);
-  if (!expectedSignature) {
+  const signatures = signatureValues(options.signatureHeader);
+  if (signatures.length === 0) {
     return false;
   }
 
-  const timestampMs = Date.parse(options.timestampHeader);
-  if (!Number.isFinite(timestampMs)) {
+  if (!/^\d+$/.test(options.timestampHeader)) {
     return false;
   }
   const toleranceSeconds = options.toleranceSeconds ?? 300;
-  if (Math.abs(Date.now() - timestampMs) > toleranceSeconds * 1000) {
+  if (Math.abs(Date.now() / 1000 - Number(options.timestampHeader)) > toleranceSeconds) {
     return false;
   }
 
-  const signedPayload = options.webhookIdHeader
-    ? `${options.webhookIdHeader}.${options.timestampHeader}.${options.payload}`
-    : `${options.timestampHeader}.${options.payload}`;
+  const signedPayload = `${options.timestampHeader}.${options.payload}`;
   const key = await crypto.subtle.importKey(
     "raw",
     new TextEncoder().encode(options.secret),
@@ -317,7 +321,8 @@ export async function verifyWebhookSignature(options: {
     ["sign"],
   );
   const signature = await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(signedPayload));
-  return timingSafeEqual(signatureHex(signature), expectedSignature);
+  const expected = signatureHex(signature);
+  return signatures.some((candidate) => timingSafeEqual(expected, candidate));
 }
 
 export function createHollyHrApiClient(options: HollyHrClientOptions): HollyHrApiClient {

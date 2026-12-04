@@ -47,6 +47,14 @@ export const HOLLYHR_API_OPERATIONS = [
     required_scope: "time_off:write",
   },
   {
+    operation_id: "createEmployer",
+    method: "POST",
+    path: "/employers",
+    tags: ["Employers"],
+    summary: "Add an employer",
+    required_scope: "employers:write",
+  },
+  {
     operation_id: "createOrgUnit",
     method: "POST",
     path: "/org-units",
@@ -155,6 +163,14 @@ export const HOLLYHR_API_OPERATIONS = [
     tags: ["Documents"],
     summary: "Fetch one document metadata record",
     required_scope: "documents:read",
+  },
+  {
+    operation_id: "getEmployer",
+    method: "GET",
+    path: "/employers/{employerId}",
+    tags: ["Employers"],
+    summary: "Fetch one employer",
+    required_scope: "employers:read",
   },
   {
     operation_id: "getIntegrationReadiness",
@@ -331,6 +347,14 @@ export const HOLLYHR_API_OPERATIONS = [
     tags: ["Documents"],
     summary: "List document metadata",
     required_scope: "documents:read",
+  },
+  {
+    operation_id: "listEmployers",
+    method: "GET",
+    path: "/employers",
+    tags: ["Employers"],
+    summary: "List employers",
+    required_scope: "employers:read",
   },
   {
     operation_id: "listOrganisationLocations",
@@ -523,6 +547,14 @@ export const HOLLYHR_API_OPERATIONS = [
     tags: ["Webhooks"],
     summary: "Queue a webhook test delivery",
     required_scope: "webhooks:manage",
+  },
+  {
+    operation_id: "updateEmployer",
+    method: "PATCH",
+    path: "/employers/{employerId}",
+    tags: ["Employers"],
+    summary: "Correct or archive an employer",
+    required_scope: "employers:write",
   },
   {
     operation_id: "updateOrgUnit",

@@ -9,7 +9,6 @@ const secret = process.env.HOLLYHR_WEBHOOK_SECRET;
 const payloadPath = process.env.HOLLYHR_WEBHOOK_PAYLOAD_PATH;
 const signatureHeader = process.env.HOLLYHR_WEBHOOK_SIGNATURE;
 const timestampHeader = process.env.HOLLYHR_WEBHOOK_TIMESTAMP;
-const webhookIdHeader = process.env.HOLLYHR_WEBHOOK_ID;
 
 if (!secret || !payloadPath || !signatureHeader || !timestampHeader) {
   throw new Error(
@@ -23,7 +22,6 @@ const valid = await verifyWebhookSignature({
   secret,
   signatureHeader,
   timestampHeader,
-  webhookIdHeader,
 });
 
 if (!valid) {

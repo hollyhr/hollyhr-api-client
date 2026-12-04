@@ -29,8 +29,8 @@ export async function runGovernedTimeOffDecision(environment = process.env) {
     throw new Error("HOLLYHR_TIME_OFF_RESPONSE_NOTE is supported only for decline decisions.");
   }
 
-  if (responseNote && responseNote.length > 512) {
-    throw new Error("HOLLYHR_TIME_OFF_RESPONSE_NOTE must be 512 characters or fewer.");
+  if (responseNote && responseNote.length > 2000) {
+    throw new Error("HOLLYHR_TIME_OFF_RESPONSE_NOTE must be 2,000 characters or fewer.");
   }
 
   const hollyhr = createHollyHrApiClient({

@@ -12,14 +12,16 @@ info:
   version: 1.0.0-foundation
   description: Governed Public Preview API with organisation-scoped reads and bounded signed-webhook
     management available on every plan, and governed programmatic writes included on Standard and
-    above through explicitly selected scopes. This version covers API-key context, people directory
-    sync, safe people setup, conditional setup-field updates, safe lifecycle actions, safe
-    employment writes, canonical org-unit reads and person org links, working-pattern reads and
-    writes, safe time-off writes, time-off sync, public holidays, document metadata sync, reference
-    data, and outbound webhook management. Responses use explicit deny-by-default projections and
-    opaque public ids; person ids are stored random tenant-person identifiers while other resource
-    ids remain encrypted. orgId is always resolved from the bearer key and is never accepted from
-    request input.
+    above through explicitly selected scopes. On Lite, personal, custom-field, document, employer,
+    provider-mapping and payroll-export reads answer 403 with a plan message (the key keeps those
+    scopes), and employment's payroll_handling and contract_end_note read null. This version covers
+    API-key context, people directory sync, safe people setup, conditional setup-field updates, safe
+    lifecycle actions, safe employment writes, canonical org-unit reads and person org links,
+    working-pattern reads and writes, safe time-off writes, time-off sync, public holidays, document
+    metadata sync, reference data, and outbound webhook management. Responses use explicit
+    deny-by-default projections and opaque public ids; person ids are stored random tenant-person
+    identifiers while other resource ids remain encrypted. orgId is always resolved from the bearer
+    key and is never accepted from request input.
 servers:
   - url: /api/v1
     description: Public API path on the current HollyHR app origin.
@@ -35,6 +37,10 @@ tags:
   - name: People
     description: People directory projections, safe people setup, safe setup-field updates, and safe
       lifecycle actions.
+  - name: Employers
+    description: "The employer register: your own companies and any employer-of-record contracting
+      entities. Dated employer, employment country and payroll handling live on employment and
+      employment history."
   - name: Org Units
     description:
       Canonical organisation-structure reads for departments, teams, divisions, cost centres,
@@ -44,7 +50,8 @@ tags:
   - name: Time Off
     description: Time-off records, safe time-off writes and decisions, and public holidays. Stored
       notes, sickness details, and private decline-response text are excluded; a sickness absence is
-      reported as a generic `Absence` with no category.
+      reported as a generic `Absence` with no category. Because other categories keep their names,
+      only someone who can see sickness in HollyHR can create an API key with `time_off:read`.
   - name: Documents
     description: Read-only document metadata; file bytes are not exposed.
   - name: Custom Fields
@@ -57,8 +64,10 @@ tags:
       plus the relevant resource read scope.
   - name: Exports
     description:
-      Safe export packages for operational handoff. Native payroll/accounting connectors and
-      raw payroll-sensitive values are not exposed.
+      Export packages for payroll handoff. By default they hold presence and change flags,
+      not salary or personal values; a System Admin's time-limited grant (ADR-0009) can add salary,
+      date of birth, gender and home address. Bank details are never included, and there are no
+      native payroll/accounting connectors.
   - name: Webhooks
     description: Outbound webhook management, signing, and test delivery.
 components:
@@ -90,6 +99,7 @@ components:
                 - conflict
                 - precondition_required
                 - precondition_failed
+                - unprocessable_entity
                 - internal_error
             message:
               type: string
@@ -128,7 +138,7 @@ components:
               properties:
                 id:
                   type: string
-                  pattern: ^org_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$
+                  pattern: ^(?:org_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+|org_[0123456789abcdefghjkmnpqrstvwxyz]{12})$
               required:
                 - id
               additionalProperties: false
@@ -152,6 +162,8 @@ components:
                       - reference:read
                       - org_units:read
                       - org_units:write
+                      - employers:read
+                      - employers:write
                       - working_patterns:read
                       - working_patterns:write
                       - time_off:read
@@ -239,6 +251,8 @@ components:
                         - documents.metadata.view
                         - documents.organisation.manage
                         - integrations.provider-mappings.view
+                        - organisation.employers.manage
+                        - organisation.employers.view
                         - organisation.units.manage
                         - organisation.units.view
                         - payroll.changes.export
@@ -304,6 +318,8 @@ components:
                       - reference:read
                       - org_units:read
                       - org_units:write
+                      - employers:read
+                      - employers:write
                       - working_patterns:read
                       - working_patterns:write
                       - time_off:read
@@ -424,6 +440,8 @@ components:
                       - reference:read
                       - org_units:read
                       - org_units:write
+                      - employers:read
+                      - employers:write
                       - working_patterns:read
                       - working_patterns:write
                       - time_off:read
@@ -507,6 +525,8 @@ components:
                         - reference:read
                         - org_units:read
                         - org_units:write
+                        - employers:read
+                        - employers:write
                         - working_patterns:read
                         - working_patterns:write
                         - time_off:read
@@ -540,7 +560,7 @@ components:
       properties:
         id:
           type: string
-          pattern: ^org_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$
+          pattern: ^(?:org_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+|org_[0123456789abcdefghjkmnpqrstvwxyz]{12})$
         name:
           type:
             - string
@@ -556,7 +576,7 @@ components:
           properties:
             id:
               type: string
-              pattern: ^cty_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$
+              pattern: ^(?:cty_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+|cty_[0123456789abcdefghjkmnpqrstvwxyz]{12})$
             name:
               type: string
             country_code:
@@ -629,7 +649,7 @@ components:
           properties:
             id:
               type: string
-              pattern: ^org_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$
+              pattern: ^(?:org_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+|org_[0123456789abcdefghjkmnpqrstvwxyz]{12})$
             name:
               type:
                 - string
@@ -645,7 +665,7 @@ components:
               properties:
                 id:
                   type: string
-                  pattern: ^cty_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$
+                  pattern: ^(?:cty_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+|cty_[0123456789abcdefghjkmnpqrstvwxyz]{12})$
                 name:
                   type: string
                 country_code:
@@ -718,7 +738,7 @@ components:
       properties:
         id:
           type: string
-          pattern: ^loc_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$
+          pattern: ^(?:loc_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+|loc_[0123456789abcdefghjkmnpqrstvwxyz]{12})$
         label:
           type: string
         address_line_1:
@@ -742,7 +762,7 @@ components:
           properties:
             id:
               type: string
-              pattern: ^cty_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$
+              pattern: ^(?:cty_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+|cty_[0123456789abcdefghjkmnpqrstvwxyz]{12})$
             name:
               type: string
             country_code:
@@ -812,7 +832,7 @@ components:
             properties:
               id:
                 type: string
-                pattern: ^loc_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$
+                pattern: ^(?:loc_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+|loc_[0123456789abcdefghjkmnpqrstvwxyz]{12})$
               label:
                 type: string
               address_line_1:
@@ -836,7 +856,7 @@ components:
                 properties:
                   id:
                     type: string
-                    pattern: ^cty_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$
+                    pattern: ^(?:cty_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+|cty_[0123456789abcdefghjkmnpqrstvwxyz]{12})$
                   name:
                     type: string
                   country_code:
@@ -904,7 +924,7 @@ components:
       properties:
         id:
           type: string
-          pattern: ^[0123456789abcdefghjkmnpqrstvwxyz]{12}$
+          pattern: ^(?:per_)?[0123456789abcdefghjkmnpqrstvwxyz]{12}$
         work_email:
           type:
             - string
@@ -939,7 +959,7 @@ components:
           properties:
             id:
               type: string
-              pattern: ^org_unit_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$
+              pattern: ^(?:org_unit_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+|unit_[0123456789abcdefghjkmnpqrstvwxyz]{12})$
             name:
               type: string
           required:
@@ -953,7 +973,7 @@ components:
           properties:
             id:
               type: string
-              pattern: ^[0123456789abcdefghjkmnpqrstvwxyz]{12}$
+              pattern: ^(?:per_)?[0123456789abcdefghjkmnpqrstvwxyz]{12}$
             display_name:
               type: string
           required:
@@ -967,7 +987,7 @@ components:
           properties:
             id:
               type: string
-              pattern: ^wp_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$
+              pattern: ^(?:wp_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+|wp_[0123456789abcdefghjkmnpqrstvwxyz]{12})$
             label:
               type: string
           required:
@@ -981,7 +1001,7 @@ components:
           properties:
             id:
               type: string
-              pattern: ^wt_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$
+              pattern: ^(?:wt_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+|wt_[0123456789abcdefghjkmnpqrstvwxyz]{12})$
             label:
               type: string
           required:
@@ -995,7 +1015,7 @@ components:
           properties:
             id:
               type: string
-              pattern: ^working_pattern_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$
+              pattern: ^(?:working_pattern_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+|wpat_[0123456789abcdefghjkmnpqrstvwxyz]{12})$
             label:
               type: string
           required:
@@ -1066,7 +1086,7 @@ components:
       properties:
         person_id:
           type: string
-          pattern: ^[0123456789abcdefghjkmnpqrstvwxyz]{12}$
+          pattern: ^(?:per_)?[0123456789abcdefghjkmnpqrstvwxyz]{12}$
         middle_names:
           type:
             - string
@@ -1115,7 +1135,7 @@ components:
               properties:
                 id:
                   type: string
-                  pattern: ^cty_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$
+                  pattern: ^(?:cty_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+|cty_[0123456789abcdefghjkmnpqrstvwxyz]{12})$
                 name:
                   type: string
                 country_code:
@@ -1178,7 +1198,7 @@ components:
           properties:
             person_id:
               type: string
-              pattern: ^[0123456789abcdefghjkmnpqrstvwxyz]{12}$
+              pattern: ^(?:per_)?[0123456789abcdefghjkmnpqrstvwxyz]{12}$
             middle_names:
               type:
                 - string
@@ -1227,7 +1247,7 @@ components:
                   properties:
                     id:
                       type: string
-                      pattern: ^cty_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$
+                      pattern: ^(?:cty_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+|cty_[0123456789abcdefghjkmnpqrstvwxyz]{12})$
                     name:
                       type: string
                     country_code:
@@ -1290,7 +1310,7 @@ components:
       properties:
         person_id:
           type: string
-          pattern: ^[0123456789abcdefghjkmnpqrstvwxyz]{12}$
+          pattern: ^(?:per_)?[0123456789abcdefghjkmnpqrstvwxyz]{12}$
         download_url:
           type: string
           format: uri
@@ -1340,7 +1360,7 @@ components:
           properties:
             person_id:
               type: string
-              pattern: ^[0123456789abcdefghjkmnpqrstvwxyz]{12}$
+              pattern: ^(?:per_)?[0123456789abcdefghjkmnpqrstvwxyz]{12}$
             download_url:
               type: string
               format: uri
@@ -1390,7 +1410,7 @@ components:
       properties:
         id:
           type: string
-          pattern: ^cfo_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$
+          pattern: ^(?:cfo_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+|cfo_[0123456789abcdefghjkmnpqrstvwxyz]{12})$
         value:
           type: string
         label:
@@ -1409,7 +1429,7 @@ components:
       properties:
         id:
           type: string
-          pattern: ^cfd_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$
+          pattern: ^(?:cfd_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+|cfd_[0123456789abcdefghjkmnpqrstvwxyz]{12})$
         key:
           type: string
           minLength: 2
@@ -1429,10 +1449,15 @@ components:
           type: string
           enum:
             - text
+            - long_text
             - number
             - date
             - boolean
             - single_select
+            - email
+            - phone
+            - link
+            - multi_select
         sensitivity:
           type: string
           enum:
@@ -1455,7 +1480,7 @@ components:
             properties:
               id:
                 type: string
-                pattern: ^cfo_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$
+                pattern: ^(?:cfo_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+|cfo_[0123456789abcdefghjkmnpqrstvwxyz]{12})$
               value:
                 type: string
               label:
@@ -1499,7 +1524,7 @@ components:
             properties:
               id:
                 type: string
-                pattern: ^cfd_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$
+                pattern: ^(?:cfd_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+|cfd_[0123456789abcdefghjkmnpqrstvwxyz]{12})$
               key:
                 type: string
                 minLength: 2
@@ -1519,10 +1544,15 @@ components:
                 type: string
                 enum:
                   - text
+                  - long_text
                   - number
                   - date
                   - boolean
                   - single_select
+                  - email
+                  - phone
+                  - link
+                  - multi_select
               sensitivity:
                 type: string
                 enum:
@@ -1545,7 +1575,7 @@ components:
                   properties:
                     id:
                       type: string
-                      pattern: ^cfo_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$
+                      pattern: ^(?:cfo_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+|cfo_[0123456789abcdefghjkmnpqrstvwxyz]{12})$
                     value:
                       type: string
                     label:
@@ -1587,7 +1617,7 @@ components:
       properties:
         field_id:
           type: string
-          pattern: ^cfd_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$
+          pattern: ^(?:cfd_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+|cfd_[0123456789abcdefghjkmnpqrstvwxyz]{12})$
         key:
           type: string
           minLength: 2
@@ -1603,10 +1633,15 @@ components:
           type: string
           enum:
             - text
+            - long_text
             - number
             - date
             - boolean
             - single_select
+            - email
+            - phone
+            - link
+            - multi_select
         sensitivity:
           type: string
           enum:
@@ -1619,6 +1654,9 @@ components:
             - type: string
             - type: number
             - type: boolean
+            - type: array
+              items:
+                type: string
             - type: "null"
         option:
           type:
@@ -1627,7 +1665,7 @@ components:
           properties:
             id:
               type: string
-              pattern: ^cfo_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$
+              pattern: ^(?:cfo_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+|cfo_[0123456789abcdefghjkmnpqrstvwxyz]{12})$
             value:
               type: string
             label:
@@ -1637,6 +1675,23 @@ components:
             - value
             - label
           additionalProperties: false
+        options:
+          type: array
+          items:
+            type: object
+            properties:
+              id:
+                type: string
+                pattern: ^(?:cfo_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+|cfo_[0123456789abcdefghjkmnpqrstvwxyz]{12})$
+              value:
+                type: string
+              label:
+                type: string
+            required:
+              - id
+              - value
+              - label
+            additionalProperties: false
         updated_at:
           type:
             - string
@@ -1661,7 +1716,7 @@ components:
           properties:
             person_id:
               type: string
-              pattern: ^[0123456789abcdefghjkmnpqrstvwxyz]{12}$
+              pattern: ^(?:per_)?[0123456789abcdefghjkmnpqrstvwxyz]{12}$
             values:
               type: array
               items:
@@ -1669,7 +1724,7 @@ components:
                 properties:
                   field_id:
                     type: string
-                    pattern: ^cfd_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$
+                    pattern: ^(?:cfd_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+|cfd_[0123456789abcdefghjkmnpqrstvwxyz]{12})$
                   key:
                     type: string
                     minLength: 2
@@ -1685,10 +1740,15 @@ components:
                     type: string
                     enum:
                       - text
+                      - long_text
                       - number
                       - date
                       - boolean
                       - single_select
+                      - email
+                      - phone
+                      - link
+                      - multi_select
                   sensitivity:
                     type: string
                     enum:
@@ -1701,6 +1761,9 @@ components:
                       - type: string
                       - type: number
                       - type: boolean
+                      - type: array
+                        items:
+                          type: string
                       - type: "null"
                   option:
                     type:
@@ -1709,7 +1772,7 @@ components:
                     properties:
                       id:
                         type: string
-                        pattern: ^cfo_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$
+                        pattern: ^(?:cfo_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+|cfo_[0123456789abcdefghjkmnpqrstvwxyz]{12})$
                       value:
                         type: string
                       label:
@@ -1719,6 +1782,23 @@ components:
                       - value
                       - label
                     additionalProperties: false
+                  options:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id:
+                          type: string
+                          pattern: ^(?:cfo_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+|cfo_[0123456789abcdefghjkmnpqrstvwxyz]{12})$
+                        value:
+                          type: string
+                        label:
+                          type: string
+                      required:
+                        - id
+                        - value
+                        - label
+                      additionalProperties: false
                   updated_at:
                     type:
                       - string
@@ -1753,6 +1833,12 @@ components:
                 maxLength: 4000
               - type: number
               - type: boolean
+              - type: array
+                items:
+                  type: string
+                  minLength: 1
+                  maxLength: 64
+                maxItems: 50
               - type: "null"
       required:
         - values
@@ -1790,22 +1876,22 @@ components:
           type:
             - string
             - "null"
-          pattern: ^org_unit_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$
+          pattern: ^(?:org_unit_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+|unit_[0123456789abcdefghjkmnpqrstvwxyz]{12})$
         manager_id:
           type:
             - string
             - "null"
-          pattern: ^[0123456789abcdefghjkmnpqrstvwxyz]{12}$
+          pattern: ^(?:per_)?[0123456789abcdefghjkmnpqrstvwxyz]{12}$
         work_place_id:
           type:
             - string
             - "null"
-          pattern: ^wp_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$
+          pattern: ^(?:wp_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+|wp_[0123456789abcdefghjkmnpqrstvwxyz]{12})$
         work_type_id:
           type:
             - string
             - "null"
-          pattern: ^wt_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$
+          pattern: ^(?:wt_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+|wt_[0123456789abcdefghjkmnpqrstvwxyz]{12})$
         start_date:
           type:
             - string
@@ -1850,7 +1936,7 @@ components:
       properties:
         person_id:
           type: string
-          pattern: ^[0123456789abcdefghjkmnpqrstvwxyz]{12}$
+          pattern: ^(?:per_)?[0123456789abcdefghjkmnpqrstvwxyz]{12}$
         timeline_version:
           type: integer
           minimum: 0
@@ -1865,7 +1951,7 @@ components:
           properties:
             id:
               type: string
-              pattern: ^org_unit_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$
+              pattern: ^(?:org_unit_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+|unit_[0123456789abcdefghjkmnpqrstvwxyz]{12})$
             label:
               type: string
           required:
@@ -1879,7 +1965,7 @@ components:
           properties:
             id:
               type: string
-              pattern: ^[0123456789abcdefghjkmnpqrstvwxyz]{12}$
+              pattern: ^(?:per_)?[0123456789abcdefghjkmnpqrstvwxyz]{12}$
             display_name:
               type: string
           required:
@@ -1893,7 +1979,7 @@ components:
           properties:
             id:
               type: string
-              pattern: ^wp_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$
+              pattern: ^(?:wp_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+|wp_[0123456789abcdefghjkmnpqrstvwxyz]{12})$
             label:
               type: string
           required:
@@ -1907,7 +1993,7 @@ components:
           properties:
             id:
               type: string
-              pattern: ^wt_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$
+              pattern: ^(?:wt_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+|wt_[0123456789abcdefghjkmnpqrstvwxyz]{12})$
             label:
               type: string
           required:
@@ -1921,7 +2007,7 @@ components:
           properties:
             id:
               type: string
-              pattern: ^working_pattern_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$
+              pattern: ^(?:working_pattern_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+|wpat_[0123456789abcdefghjkmnpqrstvwxyz]{12})$
             label:
               type: string
           required:
@@ -1944,6 +2030,73 @@ components:
           type:
             - number
             - "null"
+        legal_employer:
+          type:
+            - object
+            - "null"
+          properties:
+            id:
+              type: string
+              maxLength: 1024
+              pattern: ^(?:employer_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+|emp_[0123456789abcdefghjkmnpqrstvwxyz]{12})$
+            label:
+              type: string
+            category:
+              type: string
+              enum:
+                - own
+                - eor
+          required:
+            - id
+            - label
+            - category
+          additionalProperties: false
+          description:
+            The company recorded on this employment at this date. null means not confirmed (always
+            the case before employer setup). For a contractor or volunteer, payroll treats any
+            recorded employer as not applicable. category eor means employed via an employer of
+            record.
+        employment_country_code:
+          type:
+            - string
+            - "null"
+          pattern: ^[A-Z]{2}$
+          description: ISO 3166-1 alpha-2 employment country. null means not confirmed.
+        payroll_handling:
+          type:
+            - string
+            - "null"
+          enum:
+            - uk_payroll
+            - external
+            - null
+          description: "uk_payroll: in your UK payroll. external: paid outside HollyHR (for example by an EOR)."
+        contract_term:
+          type:
+            - string
+            - "null"
+          enum:
+            - permanent
+            - fixed_term
+            - null
+          description:
+            permanent or fixed_term, separate from work_type (full-time, part-time and so on). null
+            means not recorded.
+        contract_end_date:
+          type:
+            - string
+            - "null"
+          pattern: ^\d{4}-\d{2}-\d{2}$
+          description:
+            "Fixed-term only: the date the contract ends. It is not a leaving date: the person
+            stays employed until their employment end_date."
+        contract_end_note:
+          type:
+            - string
+            - "null"
+          minLength: 1
+          maxLength: 255
+          description: "Fixed-term only: for a contract that ends when a task or project is done."
         start_date:
           type:
             - string
@@ -1969,6 +2122,12 @@ components:
         - contracted_weekly_minutes
         - full_time_weekly_minutes
         - fte
+        - legal_employer
+        - employment_country_code
+        - payroll_handling
+        - contract_term
+        - contract_end_date
+        - contract_end_note
         - start_date
         - end_date
         - updated_at
@@ -1981,7 +2140,7 @@ components:
           properties:
             person_id:
               type: string
-              pattern: ^[0123456789abcdefghjkmnpqrstvwxyz]{12}$
+              pattern: ^(?:per_)?[0123456789abcdefghjkmnpqrstvwxyz]{12}$
             timeline_version:
               type: integer
               minimum: 0
@@ -1996,7 +2155,7 @@ components:
               properties:
                 id:
                   type: string
-                  pattern: ^org_unit_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$
+                  pattern: ^(?:org_unit_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+|unit_[0123456789abcdefghjkmnpqrstvwxyz]{12})$
                 label:
                   type: string
               required:
@@ -2010,7 +2169,7 @@ components:
               properties:
                 id:
                   type: string
-                  pattern: ^[0123456789abcdefghjkmnpqrstvwxyz]{12}$
+                  pattern: ^(?:per_)?[0123456789abcdefghjkmnpqrstvwxyz]{12}$
                 display_name:
                   type: string
               required:
@@ -2024,7 +2183,7 @@ components:
               properties:
                 id:
                   type: string
-                  pattern: ^wp_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$
+                  pattern: ^(?:wp_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+|wp_[0123456789abcdefghjkmnpqrstvwxyz]{12})$
                 label:
                   type: string
               required:
@@ -2038,7 +2197,7 @@ components:
               properties:
                 id:
                   type: string
-                  pattern: ^wt_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$
+                  pattern: ^(?:wt_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+|wt_[0123456789abcdefghjkmnpqrstvwxyz]{12})$
                 label:
                   type: string
               required:
@@ -2052,7 +2211,7 @@ components:
               properties:
                 id:
                   type: string
-                  pattern: ^working_pattern_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$
+                  pattern: ^(?:working_pattern_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+|wpat_[0123456789abcdefghjkmnpqrstvwxyz]{12})$
                 label:
                   type: string
               required:
@@ -2075,6 +2234,75 @@ components:
               type:
                 - number
                 - "null"
+            legal_employer:
+              type:
+                - object
+                - "null"
+              properties:
+                id:
+                  type: string
+                  maxLength: 1024
+                  pattern: ^(?:employer_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+|emp_[0123456789abcdefghjkmnpqrstvwxyz]{12})$
+                label:
+                  type: string
+                category:
+                  type: string
+                  enum:
+                    - own
+                    - eor
+              required:
+                - id
+                - label
+                - category
+              additionalProperties: false
+              description:
+                The company recorded on this employment at this date. null means not confirmed (always
+                the case before employer setup). For a contractor or volunteer, payroll treats any
+                recorded employer as not applicable. category eor means employed via an employer of
+                record.
+            employment_country_code:
+              type:
+                - string
+                - "null"
+              pattern: ^[A-Z]{2}$
+              description: ISO 3166-1 alpha-2 employment country. null means not confirmed.
+            payroll_handling:
+              type:
+                - string
+                - "null"
+              enum:
+                - uk_payroll
+                - external
+                - null
+              description:
+                "uk_payroll: in your UK payroll. external: paid outside HollyHR (for example by an
+                EOR)."
+            contract_term:
+              type:
+                - string
+                - "null"
+              enum:
+                - permanent
+                - fixed_term
+                - null
+              description:
+                permanent or fixed_term, separate from work_type (full-time, part-time and so on). null
+                means not recorded.
+            contract_end_date:
+              type:
+                - string
+                - "null"
+              pattern: ^\d{4}-\d{2}-\d{2}$
+              description:
+                "Fixed-term only: the date the contract ends. It is not a leaving date: the person
+                stays employed until their employment end_date."
+            contract_end_note:
+              type:
+                - string
+                - "null"
+              minLength: 1
+              maxLength: 255
+              description: "Fixed-term only: for a contract that ends when a task or project is done."
             start_date:
               type:
                 - string
@@ -2100,6 +2328,12 @@ components:
             - contracted_weekly_minutes
             - full_time_weekly_minutes
             - fte
+            - legal_employer
+            - employment_country_code
+            - payroll_handling
+            - contract_term
+            - contract_end_date
+            - contract_end_note
             - start_date
             - end_date
             - updated_at
@@ -2120,39 +2354,91 @@ components:
           type:
             - string
             - "null"
-          pattern: ^org_unit_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$
+          pattern: ^(?:org_unit_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+|unit_[0123456789abcdefghjkmnpqrstvwxyz]{12})$
         manager_id:
           type:
             - string
             - "null"
-          pattern: ^[0123456789abcdefghjkmnpqrstvwxyz]{12}$
+          pattern: ^(?:per_)?[0123456789abcdefghjkmnpqrstvwxyz]{12}$
+          description:
+            Their line manager. Refused with 400 invalid_request (details field manager_id) when it
+            would make a reporting loop, someone in this manager's line reporting to this person, on
+            start_date or any later date.
         work_place_id:
           type:
             - string
             - "null"
-          pattern: ^wp_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$
+          pattern: ^(?:wp_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+|wp_[0123456789abcdefghjkmnpqrstvwxyz]{12})$
         work_type_id:
           type:
             - string
             - "null"
-          pattern: ^wt_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$
+          pattern: ^(?:wt_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+|wt_[0123456789abcdefghjkmnpqrstvwxyz]{12})$
         working_pattern_id:
           type:
             - string
             - "null"
-          pattern: ^working_pattern_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$
+          pattern: ^(?:working_pattern_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+|wpat_[0123456789abcdefghjkmnpqrstvwxyz]{12})$
         contracted_weekly_minutes:
           type: integer
           minimum: 0
           maximum: 10080
-        start_date:
+        legal_employer_id:
+          type:
+            - string
+            - "null"
+          maxLength: 1024
+          pattern: ^(?:employer_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+|emp_[0123456789abcdefghjkmnpqrstvwxyz]{12})$
+          description: Needs the employers:write scope and confirmed employer setup. null records not confirmed.
+        employment_country_code:
+          type:
+            - string
+            - "null"
+          pattern: ^[A-Z]{2}$
+        payroll_handling:
+          type:
+            - string
+            - "null"
+          enum:
+            - uk_payroll
+            - external
+            - null
+          description: "uk_payroll: in your UK payroll. external: paid outside HollyHR (for example by an EOR)."
+        contract_term:
+          type:
+            - string
+            - "null"
+          enum:
+            - permanent
+            - fixed_term
+            - null
+          description:
+            permanent or fixed_term. Setting permanent, or null, clears contract_end_date and
+            contract_end_note.
+        contract_end_date:
           type:
             - string
             - "null"
           pattern: ^\d{4}-\d{2}-\d{2}$
           description:
-            Effective employment start date. An invited person's access activates when this
-            Europe/London calendar date arrives; existing active access is preserved.
+            "Fixed-term only: the date the contract ends. It is not a leaving date: the person
+            stays employed until their employment end_date."
+        contract_end_note:
+          type:
+            - string
+            - "null"
+          minLength: 1
+          maxLength: 255
+          description: "Fixed-term only: for a contract that ends when a task or project is done."
+        start_date:
+          type: string
+          pattern: ^\d{4}-\d{2}-\d{2}$
+          description:
+            "Required: the Europe/London calendar date the change takes effect. For a person with
+            no employment history yet it records their employment start date, and an invited
+            person's access activates when it arrives; existing active access is preserved."
+      required:
+        - start_date
       additionalProperties: false
       description: At least one supported safe employment field must be provided.
     EmploymentHistory:
@@ -2160,7 +2446,7 @@ components:
       properties:
         person_id:
           type: string
-          pattern: ^[0123456789abcdefghjkmnpqrstvwxyz]{12}$
+          pattern: ^(?:per_)?[0123456789abcdefghjkmnpqrstvwxyz]{12}$
         timeline_version:
           type: integer
           minimum: 0
@@ -2175,7 +2461,7 @@ components:
           properties:
             id:
               type: string
-              pattern: ^org_unit_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$
+              pattern: ^(?:org_unit_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+|unit_[0123456789abcdefghjkmnpqrstvwxyz]{12})$
             label:
               type: string
           required:
@@ -2189,7 +2475,7 @@ components:
           properties:
             id:
               type: string
-              pattern: ^[0123456789abcdefghjkmnpqrstvwxyz]{12}$
+              pattern: ^(?:per_)?[0123456789abcdefghjkmnpqrstvwxyz]{12}$
             display_name:
               type: string
           required:
@@ -2203,7 +2489,7 @@ components:
           properties:
             id:
               type: string
-              pattern: ^wp_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$
+              pattern: ^(?:wp_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+|wp_[0123456789abcdefghjkmnpqrstvwxyz]{12})$
             label:
               type: string
           required:
@@ -2217,7 +2503,7 @@ components:
           properties:
             id:
               type: string
-              pattern: ^wt_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$
+              pattern: ^(?:wt_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+|wt_[0123456789abcdefghjkmnpqrstvwxyz]{12})$
             label:
               type: string
           required:
@@ -2231,7 +2517,7 @@ components:
           properties:
             id:
               type: string
-              pattern: ^working_pattern_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$
+              pattern: ^(?:working_pattern_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+|wpat_[0123456789abcdefghjkmnpqrstvwxyz]{12})$
             label:
               type: string
           required:
@@ -2254,6 +2540,73 @@ components:
           type:
             - number
             - "null"
+        legal_employer:
+          type:
+            - object
+            - "null"
+          properties:
+            id:
+              type: string
+              maxLength: 1024
+              pattern: ^(?:employer_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+|emp_[0123456789abcdefghjkmnpqrstvwxyz]{12})$
+            label:
+              type: string
+            category:
+              type: string
+              enum:
+                - own
+                - eor
+          required:
+            - id
+            - label
+            - category
+          additionalProperties: false
+          description:
+            The company recorded on this employment at this date. null means not confirmed (always
+            the case before employer setup). For a contractor or volunteer, payroll treats any
+            recorded employer as not applicable. category eor means employed via an employer of
+            record.
+        employment_country_code:
+          type:
+            - string
+            - "null"
+          pattern: ^[A-Z]{2}$
+          description: ISO 3166-1 alpha-2 employment country. null means not confirmed.
+        payroll_handling:
+          type:
+            - string
+            - "null"
+          enum:
+            - uk_payroll
+            - external
+            - null
+          description: "uk_payroll: in your UK payroll. external: paid outside HollyHR (for example by an EOR)."
+        contract_term:
+          type:
+            - string
+            - "null"
+          enum:
+            - permanent
+            - fixed_term
+            - null
+          description:
+            permanent or fixed_term, separate from work_type (full-time, part-time and so on). null
+            means not recorded.
+        contract_end_date:
+          type:
+            - string
+            - "null"
+          pattern: ^\d{4}-\d{2}-\d{2}$
+          description:
+            "Fixed-term only: the date the contract ends. It is not a leaving date: the person
+            stays employed until their employment end_date."
+        contract_end_note:
+          type:
+            - string
+            - "null"
+          minLength: 1
+          maxLength: 255
+          description: "Fixed-term only: for a contract that ends when a task or project is done."
         start_date:
           type:
             - string
@@ -2269,7 +2622,7 @@ components:
           format: date-time
         id:
           type: string
-          pattern: ^eh_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$
+          pattern: ^(?:eh_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+|eh_[0123456789abcdefghjkmnpqrstvwxyz]{12})$
         created_at:
           type: string
           format: date-time
@@ -2285,6 +2638,12 @@ components:
         - contracted_weekly_minutes
         - full_time_weekly_minutes
         - fte
+        - legal_employer
+        - employment_country_code
+        - payroll_handling
+        - contract_term
+        - contract_end_date
+        - contract_end_note
         - start_date
         - end_date
         - updated_at
@@ -2301,7 +2660,7 @@ components:
             properties:
               person_id:
                 type: string
-                pattern: ^[0123456789abcdefghjkmnpqrstvwxyz]{12}$
+                pattern: ^(?:per_)?[0123456789abcdefghjkmnpqrstvwxyz]{12}$
               timeline_version:
                 type: integer
                 minimum: 0
@@ -2316,7 +2675,7 @@ components:
                 properties:
                   id:
                     type: string
-                    pattern: ^org_unit_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$
+                    pattern: ^(?:org_unit_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+|unit_[0123456789abcdefghjkmnpqrstvwxyz]{12})$
                   label:
                     type: string
                 required:
@@ -2330,7 +2689,7 @@ components:
                 properties:
                   id:
                     type: string
-                    pattern: ^[0123456789abcdefghjkmnpqrstvwxyz]{12}$
+                    pattern: ^(?:per_)?[0123456789abcdefghjkmnpqrstvwxyz]{12}$
                   display_name:
                     type: string
                 required:
@@ -2344,7 +2703,7 @@ components:
                 properties:
                   id:
                     type: string
-                    pattern: ^wp_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$
+                    pattern: ^(?:wp_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+|wp_[0123456789abcdefghjkmnpqrstvwxyz]{12})$
                   label:
                     type: string
                 required:
@@ -2358,7 +2717,7 @@ components:
                 properties:
                   id:
                     type: string
-                    pattern: ^wt_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$
+                    pattern: ^(?:wt_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+|wt_[0123456789abcdefghjkmnpqrstvwxyz]{12})$
                   label:
                     type: string
                 required:
@@ -2372,7 +2731,7 @@ components:
                 properties:
                   id:
                     type: string
-                    pattern: ^working_pattern_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$
+                    pattern: ^(?:working_pattern_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+|wpat_[0123456789abcdefghjkmnpqrstvwxyz]{12})$
                   label:
                     type: string
                 required:
@@ -2395,6 +2754,75 @@ components:
                 type:
                   - number
                   - "null"
+              legal_employer:
+                type:
+                  - object
+                  - "null"
+                properties:
+                  id:
+                    type: string
+                    maxLength: 1024
+                    pattern: ^(?:employer_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+|emp_[0123456789abcdefghjkmnpqrstvwxyz]{12})$
+                  label:
+                    type: string
+                  category:
+                    type: string
+                    enum:
+                      - own
+                      - eor
+                required:
+                  - id
+                  - label
+                  - category
+                additionalProperties: false
+                description:
+                  The company recorded on this employment at this date. null means not confirmed (always
+                  the case before employer setup). For a contractor or volunteer, payroll treats any
+                  recorded employer as not applicable. category eor means employed via an employer
+                  of record.
+              employment_country_code:
+                type:
+                  - string
+                  - "null"
+                pattern: ^[A-Z]{2}$
+                description: ISO 3166-1 alpha-2 employment country. null means not confirmed.
+              payroll_handling:
+                type:
+                  - string
+                  - "null"
+                enum:
+                  - uk_payroll
+                  - external
+                  - null
+                description:
+                  "uk_payroll: in your UK payroll. external: paid outside HollyHR (for example by an
+                  EOR)."
+              contract_term:
+                type:
+                  - string
+                  - "null"
+                enum:
+                  - permanent
+                  - fixed_term
+                  - null
+                description:
+                  permanent or fixed_term, separate from work_type (full-time, part-time and so on). null
+                  means not recorded.
+              contract_end_date:
+                type:
+                  - string
+                  - "null"
+                pattern: ^\d{4}-\d{2}-\d{2}$
+                description:
+                  "Fixed-term only: the date the contract ends. It is not a leaving date: the person
+                  stays employed until their employment end_date."
+              contract_end_note:
+                type:
+                  - string
+                  - "null"
+                minLength: 1
+                maxLength: 255
+                description: "Fixed-term only: for a contract that ends when a task or project is done."
               start_date:
                 type:
                   - string
@@ -2410,7 +2838,7 @@ components:
                 format: date-time
               id:
                 type: string
-                pattern: ^eh_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$
+                pattern: ^(?:eh_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+|eh_[0123456789abcdefghjkmnpqrstvwxyz]{12})$
               created_at:
                 type: string
                 format: date-time
@@ -2426,6 +2854,12 @@ components:
               - contracted_weekly_minutes
               - full_time_weekly_minutes
               - fte
+              - legal_employer
+              - employment_country_code
+              - payroll_handling
+              - contract_term
+              - contract_end_date
+              - contract_end_note
               - start_date
               - end_date
               - updated_at
@@ -2462,7 +2896,7 @@ components:
           properties:
             person_id:
               type: string
-              pattern: ^[0123456789abcdefghjkmnpqrstvwxyz]{12}$
+              pattern: ^(?:per_)?[0123456789abcdefghjkmnpqrstvwxyz]{12}$
             timeline_version:
               type: integer
               minimum: 0
@@ -2477,7 +2911,7 @@ components:
               properties:
                 id:
                   type: string
-                  pattern: ^org_unit_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$
+                  pattern: ^(?:org_unit_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+|unit_[0123456789abcdefghjkmnpqrstvwxyz]{12})$
                 label:
                   type: string
               required:
@@ -2491,7 +2925,7 @@ components:
               properties:
                 id:
                   type: string
-                  pattern: ^[0123456789abcdefghjkmnpqrstvwxyz]{12}$
+                  pattern: ^(?:per_)?[0123456789abcdefghjkmnpqrstvwxyz]{12}$
                 display_name:
                   type: string
               required:
@@ -2505,7 +2939,7 @@ components:
               properties:
                 id:
                   type: string
-                  pattern: ^wp_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$
+                  pattern: ^(?:wp_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+|wp_[0123456789abcdefghjkmnpqrstvwxyz]{12})$
                 label:
                   type: string
               required:
@@ -2519,7 +2953,7 @@ components:
               properties:
                 id:
                   type: string
-                  pattern: ^wt_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$
+                  pattern: ^(?:wt_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+|wt_[0123456789abcdefghjkmnpqrstvwxyz]{12})$
                 label:
                   type: string
               required:
@@ -2533,7 +2967,7 @@ components:
               properties:
                 id:
                   type: string
-                  pattern: ^working_pattern_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$
+                  pattern: ^(?:working_pattern_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+|wpat_[0123456789abcdefghjkmnpqrstvwxyz]{12})$
                 label:
                   type: string
               required:
@@ -2556,6 +2990,75 @@ components:
               type:
                 - number
                 - "null"
+            legal_employer:
+              type:
+                - object
+                - "null"
+              properties:
+                id:
+                  type: string
+                  maxLength: 1024
+                  pattern: ^(?:employer_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+|emp_[0123456789abcdefghjkmnpqrstvwxyz]{12})$
+                label:
+                  type: string
+                category:
+                  type: string
+                  enum:
+                    - own
+                    - eor
+              required:
+                - id
+                - label
+                - category
+              additionalProperties: false
+              description:
+                The company recorded on this employment at this date. null means not confirmed (always
+                the case before employer setup). For a contractor or volunteer, payroll treats any
+                recorded employer as not applicable. category eor means employed via an employer of
+                record.
+            employment_country_code:
+              type:
+                - string
+                - "null"
+              pattern: ^[A-Z]{2}$
+              description: ISO 3166-1 alpha-2 employment country. null means not confirmed.
+            payroll_handling:
+              type:
+                - string
+                - "null"
+              enum:
+                - uk_payroll
+                - external
+                - null
+              description:
+                "uk_payroll: in your UK payroll. external: paid outside HollyHR (for example by an
+                EOR)."
+            contract_term:
+              type:
+                - string
+                - "null"
+              enum:
+                - permanent
+                - fixed_term
+                - null
+              description:
+                permanent or fixed_term, separate from work_type (full-time, part-time and so on). null
+                means not recorded.
+            contract_end_date:
+              type:
+                - string
+                - "null"
+              pattern: ^\d{4}-\d{2}-\d{2}$
+              description:
+                "Fixed-term only: the date the contract ends. It is not a leaving date: the person
+                stays employed until their employment end_date."
+            contract_end_note:
+              type:
+                - string
+                - "null"
+              minLength: 1
+              maxLength: 255
+              description: "Fixed-term only: for a contract that ends when a task or project is done."
             start_date:
               type:
                 - string
@@ -2571,7 +3074,7 @@ components:
               format: date-time
             id:
               type: string
-              pattern: ^eh_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$
+              pattern: ^(?:eh_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+|eh_[0123456789abcdefghjkmnpqrstvwxyz]{12})$
             created_at:
               type: string
               format: date-time
@@ -2587,6 +3090,12 @@ components:
             - contracted_weekly_minutes
             - full_time_weekly_minutes
             - fte
+            - legal_employer
+            - employment_country_code
+            - payroll_handling
+            - contract_term
+            - contract_end_date
+            - contract_end_note
             - start_date
             - end_date
             - updated_at
@@ -2622,31 +3131,82 @@ components:
           type:
             - string
             - "null"
-          pattern: ^org_unit_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$
+          pattern: ^(?:org_unit_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+|unit_[0123456789abcdefghjkmnpqrstvwxyz]{12})$
         manager_id:
           type:
             - string
             - "null"
-          pattern: ^[0123456789abcdefghjkmnpqrstvwxyz]{12}$
+          pattern: ^(?:per_)?[0123456789abcdefghjkmnpqrstvwxyz]{12}$
+          description:
+            Their line manager. Refused with 400 invalid_request (details field manager_id) when it
+            would make a reporting loop, someone in this manager's line reporting to this person, on
+            start_date or any later date.
         work_place_id:
           type:
             - string
             - "null"
-          pattern: ^wp_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$
+          pattern: ^(?:wp_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+|wp_[0123456789abcdefghjkmnpqrstvwxyz]{12})$
         work_type_id:
           type:
             - string
             - "null"
-          pattern: ^wt_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$
+          pattern: ^(?:wt_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+|wt_[0123456789abcdefghjkmnpqrstvwxyz]{12})$
         working_pattern_id:
           type:
             - string
             - "null"
-          pattern: ^working_pattern_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$
+          pattern: ^(?:working_pattern_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+|wpat_[0123456789abcdefghjkmnpqrstvwxyz]{12})$
         contracted_weekly_minutes:
           type: integer
           minimum: 0
           maximum: 10080
+        legal_employer_id:
+          type:
+            - string
+            - "null"
+          maxLength: 1024
+          pattern: ^(?:employer_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+|emp_[0123456789abcdefghjkmnpqrstvwxyz]{12})$
+          description: Needs the employers:write scope and confirmed employer setup. null records not confirmed.
+        employment_country_code:
+          type:
+            - string
+            - "null"
+          pattern: ^[A-Z]{2}$
+        payroll_handling:
+          type:
+            - string
+            - "null"
+          enum:
+            - uk_payroll
+            - external
+            - null
+          description: "uk_payroll: in your UK payroll. external: paid outside HollyHR (for example by an EOR)."
+        contract_term:
+          type:
+            - string
+            - "null"
+          enum:
+            - permanent
+            - fixed_term
+            - null
+          description:
+            permanent or fixed_term. Setting permanent, or null, clears contract_end_date and
+            contract_end_note.
+        contract_end_date:
+          type:
+            - string
+            - "null"
+          pattern: ^\d{4}-\d{2}-\d{2}$
+          description:
+            "Fixed-term only: the date the contract ends. It is not a leaving date: the person
+            stays employed until their employment end_date."
+        contract_end_note:
+          type:
+            - string
+            - "null"
+          minLength: 1
+          maxLength: 255
+          description: "Fixed-term only: for a contract that ends when a task or project is done."
         start_date:
           type: string
           pattern: ^\d{4}-\d{2}-\d{2}$
@@ -2666,31 +3226,82 @@ components:
           type:
             - string
             - "null"
-          pattern: ^org_unit_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$
+          pattern: ^(?:org_unit_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+|unit_[0123456789abcdefghjkmnpqrstvwxyz]{12})$
         manager_id:
           type:
             - string
             - "null"
-          pattern: ^[0123456789abcdefghjkmnpqrstvwxyz]{12}$
+          pattern: ^(?:per_)?[0123456789abcdefghjkmnpqrstvwxyz]{12}$
+          description:
+            Their line manager. Refused with 400 invalid_request (details field manager_id) when it
+            would make a reporting loop, someone in this manager's line reporting to this person, on
+            start_date or any later date.
         work_place_id:
           type:
             - string
             - "null"
-          pattern: ^wp_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$
+          pattern: ^(?:wp_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+|wp_[0123456789abcdefghjkmnpqrstvwxyz]{12})$
         work_type_id:
           type:
             - string
             - "null"
-          pattern: ^wt_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$
+          pattern: ^(?:wt_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+|wt_[0123456789abcdefghjkmnpqrstvwxyz]{12})$
         working_pattern_id:
           type:
             - string
             - "null"
-          pattern: ^working_pattern_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$
+          pattern: ^(?:working_pattern_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+|wpat_[0123456789abcdefghjkmnpqrstvwxyz]{12})$
         contracted_weekly_minutes:
           type: integer
           minimum: 0
           maximum: 10080
+        legal_employer_id:
+          type:
+            - string
+            - "null"
+          maxLength: 1024
+          pattern: ^(?:employer_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+|emp_[0123456789abcdefghjkmnpqrstvwxyz]{12})$
+          description: Needs the employers:write scope and confirmed employer setup. null records not confirmed.
+        employment_country_code:
+          type:
+            - string
+            - "null"
+          pattern: ^[A-Z]{2}$
+        payroll_handling:
+          type:
+            - string
+            - "null"
+          enum:
+            - uk_payroll
+            - external
+            - null
+          description: "uk_payroll: in your UK payroll. external: paid outside HollyHR (for example by an EOR)."
+        contract_term:
+          type:
+            - string
+            - "null"
+          enum:
+            - permanent
+            - fixed_term
+            - null
+          description:
+            permanent or fixed_term. Setting permanent, or null, clears contract_end_date and
+            contract_end_note.
+        contract_end_date:
+          type:
+            - string
+            - "null"
+          pattern: ^\d{4}-\d{2}-\d{2}$
+          description:
+            "Fixed-term only: the date the contract ends. It is not a leaving date: the person
+            stays employed until their employment end_date."
+        contract_end_note:
+          type:
+            - string
+            - "null"
+          minLength: 1
+          maxLength: 255
+          description: "Fixed-term only: for a contract that ends when a task or project is done."
         start_date:
           type: string
           pattern: ^\d{4}-\d{2}-\d{2}$
@@ -2723,27 +3334,31 @@ components:
           type:
             - string
             - "null"
-          pattern: ^org_unit_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$
+          pattern: ^(?:org_unit_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+|unit_[0123456789abcdefghjkmnpqrstvwxyz]{12})$
         manager_id:
           type:
             - string
             - "null"
-          pattern: ^[0123456789abcdefghjkmnpqrstvwxyz]{12}$
+          pattern: ^(?:per_)?[0123456789abcdefghjkmnpqrstvwxyz]{12}$
+          description:
+            Their line manager. Refused with 400 invalid_request (details field manager_id) when it
+            would make a reporting loop, someone in this manager's line reporting to this person, on
+            start_date or any later date.
         work_place_id:
           type:
             - string
             - "null"
-          pattern: ^wp_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$
+          pattern: ^(?:wp_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+|wp_[0123456789abcdefghjkmnpqrstvwxyz]{12})$
         work_type_id:
           type:
             - string
             - "null"
-          pattern: ^wt_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$
+          pattern: ^(?:wt_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+|wt_[0123456789abcdefghjkmnpqrstvwxyz]{12})$
         working_pattern_id:
           type:
             - string
             - "null"
-          pattern: ^working_pattern_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$
+          pattern: ^(?:working_pattern_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+|wpat_[0123456789abcdefghjkmnpqrstvwxyz]{12})$
         contracted_weekly_minutes:
           type: integer
           minimum: 0
@@ -2757,7 +3372,7 @@ components:
       properties:
         id:
           type: string
-          pattern: ^org_unit_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$
+          pattern: ^(?:org_unit_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+|unit_[0123456789abcdefghjkmnpqrstvwxyz]{12})$
         type:
           type: string
           enum:
@@ -2784,7 +3399,7 @@ components:
           properties:
             id:
               type: string
-              pattern: ^org_unit_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$
+              pattern: ^(?:org_unit_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+|unit_[0123456789abcdefghjkmnpqrstvwxyz]{12})$
             type:
               type: string
               enum:
@@ -2886,7 +3501,7 @@ components:
             properties:
               id:
                 type: string
-                pattern: ^org_unit_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$
+                pattern: ^(?:org_unit_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+|unit_[0123456789abcdefghjkmnpqrstvwxyz]{12})$
               type:
                 type: string
                 enum:
@@ -2913,7 +3528,7 @@ components:
                 properties:
                   id:
                     type: string
-                    pattern: ^org_unit_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$
+                    pattern: ^(?:org_unit_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+|unit_[0123456789abcdefghjkmnpqrstvwxyz]{12})$
                   type:
                     type: string
                     enum:
@@ -3008,6 +3623,218 @@ components:
       required:
         - data
       additionalProperties: false
+    EmployerList:
+      type: object
+      properties:
+        data:
+          type: array
+          items:
+            type: object
+            properties:
+              id:
+                type: string
+                maxLength: 1024
+                pattern: ^(?:employer_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+|emp_[0123456789abcdefghjkmnpqrstvwxyz]{12})$
+              legal_name:
+                type: string
+                description: The company name on the employment contract.
+              display_name:
+                type: string
+              category:
+                type: string
+                enum:
+                  - own
+                  - eor
+                description: "own: one of your companies. eor: an external employer of record. Never changes."
+              is_default:
+                type: boolean
+                description: Your workspace's own company, created automatically from organisation details.
+              registration_country_code:
+                type:
+                  - string
+                  - "null"
+                pattern: ^[A-Z]{2}$
+              registration_number:
+                type:
+                  - string
+                  - "null"
+              provider_brand:
+                type:
+                  - string
+                  - "null"
+                description: For an EOR, the provider brand (for example Remote). Not the legal employer.
+              is_archived:
+                type: boolean
+              archived_at:
+                type:
+                  - string
+                  - "null"
+                format: date-time
+              created_at:
+                type: string
+                format: date-time
+              updated_at:
+                type: string
+                format: date-time
+            required:
+              - id
+              - legal_name
+              - display_name
+              - category
+              - is_default
+              - registration_country_code
+              - registration_number
+              - provider_brand
+              - is_archived
+              - archived_at
+              - created_at
+              - updated_at
+            additionalProperties: false
+      required:
+        - data
+      additionalProperties: false
+    EmployerResponse:
+      type: object
+      properties:
+        data:
+          type: object
+          properties:
+            id:
+              type: string
+              maxLength: 1024
+              pattern: ^(?:employer_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+|emp_[0123456789abcdefghjkmnpqrstvwxyz]{12})$
+            legal_name:
+              type: string
+              description: The company name on the employment contract.
+            display_name:
+              type: string
+            category:
+              type: string
+              enum:
+                - own
+                - eor
+              description: "own: one of your companies. eor: an external employer of record. Never changes."
+            is_default:
+              type: boolean
+              description: Your workspace's own company, created automatically from organisation details.
+            registration_country_code:
+              type:
+                - string
+                - "null"
+              pattern: ^[A-Z]{2}$
+            registration_number:
+              type:
+                - string
+                - "null"
+            provider_brand:
+              type:
+                - string
+                - "null"
+              description: For an EOR, the provider brand (for example Remote). Not the legal employer.
+            is_archived:
+              type: boolean
+            archived_at:
+              type:
+                - string
+                - "null"
+              format: date-time
+            created_at:
+              type: string
+              format: date-time
+            updated_at:
+              type: string
+              format: date-time
+          required:
+            - id
+            - legal_name
+            - display_name
+            - category
+            - is_default
+            - registration_country_code
+            - registration_number
+            - provider_brand
+            - is_archived
+            - archived_at
+            - created_at
+            - updated_at
+          additionalProperties: false
+      required:
+        - data
+      additionalProperties: false
+    CreateEmployerRequest:
+      type: object
+      properties:
+        legal_name:
+          type: string
+          minLength: 1
+          maxLength: 255
+        display_name:
+          type: string
+          minLength: 1
+          maxLength: 255
+        registration_country_code:
+          type:
+            - string
+            - "null"
+          pattern: ^[A-Z]{2}$
+        registration_number:
+          type:
+            - string
+            - "null"
+          minLength: 1
+          maxLength: 128
+        provider_brand:
+          type:
+            - string
+            - "null"
+          minLength: 1
+          maxLength: 128
+        category:
+          type: string
+          enum:
+            - own
+            - eor
+      required:
+        - legal_name
+        - display_name
+        - category
+      additionalProperties: false
+    UpdateEmployerRequest:
+      type: object
+      properties:
+        legal_name:
+          type: string
+          minLength: 1
+          maxLength: 255
+        display_name:
+          type: string
+          minLength: 1
+          maxLength: 255
+        registration_country_code:
+          type:
+            - string
+            - "null"
+          pattern: ^[A-Z]{2}$
+        registration_number:
+          type:
+            - string
+            - "null"
+          minLength: 1
+          maxLength: 128
+        provider_brand:
+          type:
+            - string
+            - "null"
+          minLength: 1
+          maxLength: 128
+        is_archived:
+          type: boolean
+        correction_reason:
+          type: string
+          minLength: 1
+          maxLength: 255
+          description: Required once employer setup is confirmed. Recorded in the audit log.
+      additionalProperties: false
     OrgUnitResponse:
       type: object
       properties:
@@ -3016,7 +3843,7 @@ components:
           properties:
             id:
               type: string
-              pattern: ^org_unit_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$
+              pattern: ^(?:org_unit_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+|unit_[0123456789abcdefghjkmnpqrstvwxyz]{12})$
             type:
               type: string
               enum:
@@ -3043,7 +3870,7 @@ components:
               properties:
                 id:
                   type: string
-                  pattern: ^org_unit_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$
+                  pattern: ^(?:org_unit_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+|unit_[0123456789abcdefghjkmnpqrstvwxyz]{12})$
                 type:
                   type: string
                   enum:
@@ -3170,7 +3997,7 @@ components:
           type:
             - string
             - "null"
-          pattern: ^org_unit_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$
+          pattern: ^(?:org_unit_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+|unit_[0123456789abcdefghjkmnpqrstvwxyz]{12})$
         active_from:
           type: string
           pattern: ^\d{4}-\d{2}-\d{2}$
@@ -3230,7 +4057,7 @@ components:
           type:
             - string
             - "null"
-          pattern: ^org_unit_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$
+          pattern: ^(?:org_unit_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+|unit_[0123456789abcdefghjkmnpqrstvwxyz]{12})$
         active_from:
           type: string
           pattern: ^\d{4}-\d{2}-\d{2}$
@@ -3272,7 +4099,7 @@ components:
           properties:
             id:
               type: string
-              pattern: ^org_unit_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$
+              pattern: ^(?:org_unit_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+|unit_[0123456789abcdefghjkmnpqrstvwxyz]{12})$
             type:
               type: string
               enum:
@@ -3299,7 +4126,7 @@ components:
               properties:
                 id:
                   type: string
-                  pattern: ^org_unit_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$
+                  pattern: ^(?:org_unit_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+|unit_[0123456789abcdefghjkmnpqrstvwxyz]{12})$
                 type:
                   type: string
                   enum:
@@ -3407,7 +4234,7 @@ components:
           properties:
             id:
               type: string
-              pattern: ^org_unit_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$
+              pattern: ^(?:org_unit_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+|unit_[0123456789abcdefghjkmnpqrstvwxyz]{12})$
             type:
               type: string
               enum:
@@ -3434,7 +4261,7 @@ components:
               properties:
                 id:
                   type: string
-                  pattern: ^org_unit_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$
+                  pattern: ^(?:org_unit_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+|unit_[0123456789abcdefghjkmnpqrstvwxyz]{12})$
                 type:
                   type: string
                   enum:
@@ -3542,7 +4369,7 @@ components:
           properties:
             person_id:
               type: string
-              pattern: ^[0123456789abcdefghjkmnpqrstvwxyz]{12}$
+              pattern: ^(?:per_)?[0123456789abcdefghjkmnpqrstvwxyz]{12}$
             memberships:
               type: array
               items:
@@ -3550,16 +4377,16 @@ components:
                 properties:
                   id:
                     type: string
-                    pattern: ^org_unit_membership_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$
+                    pattern: ^(?:org_unit_membership_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+|unm_[0123456789abcdefghjkmnpqrstvwxyz]{12})$
                   person_id:
                     type: string
-                    pattern: ^[0123456789abcdefghjkmnpqrstvwxyz]{12}$
+                    pattern: ^(?:per_)?[0123456789abcdefghjkmnpqrstvwxyz]{12}$
                   org_unit:
                     type: object
                     properties:
                       id:
                         type: string
-                        pattern: ^org_unit_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$
+                        pattern: ^(?:org_unit_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+|unit_[0123456789abcdefghjkmnpqrstvwxyz]{12})$
                       type:
                         type: string
                         enum:
@@ -3670,7 +4497,7 @@ components:
                 properties:
                   id:
                     type: string
-                    pattern: ^person_relationship_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$
+                    pattern: ^(?:person_relationship_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+|rel_[0123456789abcdefghjkmnpqrstvwxyz]{12})$
                   type:
                     type: string
                     enum:
@@ -3683,7 +4510,7 @@ components:
                     properties:
                       id:
                         type: string
-                        pattern: ^[0123456789abcdefghjkmnpqrstvwxyz]{12}$
+                        pattern: ^(?:per_)?[0123456789abcdefghjkmnpqrstvwxyz]{12}$
                       display_name:
                         type: string
                     required:
@@ -3795,19 +4622,19 @@ components:
         resource_id:
           anyOf:
             - type: string
-              pattern: ^[0123456789abcdefghjkmnpqrstvwxyz]{12}$
+              pattern: ^(?:per_)?[0123456789abcdefghjkmnpqrstvwxyz]{12}$
             - type: string
-              pattern: ^org_unit_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$
+              pattern: ^(?:org_unit_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+|unit_[0123456789abcdefghjkmnpqrstvwxyz]{12})$
             - type: string
-              pattern: ^org_unit_membership_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$
+              pattern: ^(?:org_unit_membership_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+|unm_[0123456789abcdefghjkmnpqrstvwxyz]{12})$
             - type: string
-              pattern: ^person_relationship_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$
+              pattern: ^(?:person_relationship_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+|rel_[0123456789abcdefghjkmnpqrstvwxyz]{12})$
             - type: string
-              pattern: ^cfd_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$
+              pattern: ^(?:cfd_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+|cfd_[0123456789abcdefghjkmnpqrstvwxyz]{12})$
             - type: string
-              pattern: ^time_off_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$
+              pattern: ^(?:time_off_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+|tof_[0123456789abcdefghjkmnpqrstvwxyz]{12})$
             - type: string
-              pattern: ^working_pattern_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$
+              pattern: ^(?:working_pattern_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+|wpat_[0123456789abcdefghjkmnpqrstvwxyz]{12})$
         sync_status:
           type: string
           enum:
@@ -3865,19 +4692,19 @@ components:
               resource_id:
                 anyOf:
                   - type: string
-                    pattern: ^[0123456789abcdefghjkmnpqrstvwxyz]{12}$
+                    pattern: ^(?:per_)?[0123456789abcdefghjkmnpqrstvwxyz]{12}$
                   - type: string
-                    pattern: ^org_unit_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$
+                    pattern: ^(?:org_unit_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+|unit_[0123456789abcdefghjkmnpqrstvwxyz]{12})$
                   - type: string
-                    pattern: ^org_unit_membership_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$
+                    pattern: ^(?:org_unit_membership_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+|unm_[0123456789abcdefghjkmnpqrstvwxyz]{12})$
                   - type: string
-                    pattern: ^person_relationship_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$
+                    pattern: ^(?:person_relationship_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+|rel_[0123456789abcdefghjkmnpqrstvwxyz]{12})$
                   - type: string
-                    pattern: ^cfd_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$
+                    pattern: ^(?:cfd_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+|cfd_[0123456789abcdefghjkmnpqrstvwxyz]{12})$
                   - type: string
-                    pattern: ^time_off_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$
+                    pattern: ^(?:time_off_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+|tof_[0123456789abcdefghjkmnpqrstvwxyz]{12})$
                   - type: string
-                    pattern: ^working_pattern_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$
+                    pattern: ^(?:working_pattern_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+|wpat_[0123456789abcdefghjkmnpqrstvwxyz]{12})$
               sync_status:
                 type: string
                 enum:
@@ -4158,7 +4985,7 @@ components:
                         properties:
                           id:
                             type: string
-                            pattern: ^wh_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$
+                            pattern: ^(?:wh_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+|wh_[0123456789abcdefghjkmnpqrstvwxyz]{12})$
                           name:
                             type: string
                           status:
@@ -4577,7 +5404,7 @@ components:
                             properties:
                               id:
                                 type: string
-                                pattern: ^wh_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$
+                                pattern: ^(?:wh_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+|wh_[0123456789abcdefghjkmnpqrstvwxyz]{12})$
                               name:
                                 type: string
                               status:
@@ -4767,7 +5594,7 @@ components:
       properties:
         id:
           type: string
-          pattern: ^working_pattern_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$
+          pattern: ^(?:working_pattern_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+|wpat_[0123456789abcdefghjkmnpqrstvwxyz]{12})$
         name:
           type: string
         description:
@@ -4800,6 +5627,7 @@ components:
         current_assignment_count:
           type: integer
           minimum: 0
+          description: People on the working pattern today or from a later date.
         days:
           type: array
           items:
@@ -4870,7 +5698,7 @@ components:
             properties:
               id:
                 type: string
-                pattern: ^working_pattern_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$
+                pattern: ^(?:working_pattern_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+|wpat_[0123456789abcdefghjkmnpqrstvwxyz]{12})$
               name:
                 type: string
               description:
@@ -4903,6 +5731,7 @@ components:
               current_assignment_count:
                 type: integer
                 minimum: 0
+                description: People on the working pattern today or from a later date.
               days:
                 type: array
                 items:
@@ -4974,7 +5803,7 @@ components:
           properties:
             id:
               type: string
-              pattern: ^working_pattern_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$
+              pattern: ^(?:working_pattern_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+|wpat_[0123456789abcdefghjkmnpqrstvwxyz]{12})$
             name:
               type: string
             description:
@@ -5007,6 +5836,7 @@ components:
             current_assignment_count:
               type: integer
               minimum: 0
+              description: People on the working pattern today or from a later date.
             days:
               type: array
               items:
@@ -5220,7 +6050,7 @@ components:
           properties:
             id:
               type: string
-              pattern: ^working_pattern_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$
+              pattern: ^(?:working_pattern_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+|wpat_[0123456789abcdefghjkmnpqrstvwxyz]{12})$
             name:
               type: string
             description:
@@ -5253,6 +6083,7 @@ components:
             current_assignment_count:
               type: integer
               minimum: 0
+              description: People on the working pattern today or from a later date.
             days:
               type: array
               items:
@@ -5326,15 +6157,15 @@ components:
       properties:
         id:
           type: string
-          pattern: ^time_off_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$
+          pattern: ^(?:time_off_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+|tof_[0123456789abcdefghjkmnpqrstvwxyz]{12})$
         person_id:
           type: string
-          pattern: ^[0123456789abcdefghjkmnpqrstvwxyz]{12}$
+          pattern: ^(?:per_)?[0123456789abcdefghjkmnpqrstvwxyz]{12}$
         category_id:
           type:
             - string
             - "null"
-          pattern: ^toc_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$
+          pattern: ^(?:toc_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+|toc_[0123456789abcdefghjkmnpqrstvwxyz]{12})$
           description: Time-off category id, or null for a sickness absence.
         type:
           type: string
@@ -5427,7 +6258,7 @@ components:
       properties:
         person_id:
           type: string
-          pattern: ^[0123456789abcdefghjkmnpqrstvwxyz]{12}$
+          pattern: ^(?:per_)?[0123456789abcdefghjkmnpqrstvwxyz]{12}$
         leave_year:
           type: object
           properties:
@@ -5461,6 +6292,19 @@ components:
               type: number
             resets_on:
               type: string
+            status:
+              type: string
+              enum:
+                - allowance
+                - unlimited
+                - irregular_hours
+              description:
+                "How to read these figures. allowance: a holiday allowance and what is left of it.
+                unlimited: holiday has no allowance, so allowance and remaining are 0 and taken_days
+                and pending_days are the holiday booked. irregular_hours: irregular hours or
+                part-year, whose holiday is 12.07% of hours worked, which HollyHR doesn't work out,
+                so these stored figures aren't their entitlement; it wins over unlimited, as in
+                HollyHR, and with unlimited holiday taken_days is still the holiday booked."
           required:
             - base_allowance_days
             - allowance_days
@@ -5469,9 +6313,11 @@ components:
             - pending_days
             - remaining_days
             - resets_on
+            - status
           additionalProperties: false
         other_leave_taken:
           type: number
+          description: Days of approved leave this year that are neither holiday nor sickness.
         totals:
           type: object
           properties:
@@ -5501,6 +6347,9 @@ components:
             - pending
             - remaining
           additionalProperties: false
+          description:
+            "Every leave type that takes from a balance added together, including family leave such
+            as maternity: not the holiday allowance. Use annual_leave for holiday."
         categories:
           type: array
           items:
@@ -5510,7 +6359,7 @@ components:
                 type:
                   - string
                   - "null"
-                pattern: ^toc_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$
+                pattern: ^(?:toc_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+|toc_[0123456789abcdefghjkmnpqrstvwxyz]{12})$
                 description: Time-off category id, or null for a sickness category.
               name:
                 type: string
@@ -5582,7 +6431,7 @@ components:
                   properties:
                     id:
                       type: string
-                      pattern: ^lbl_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$
+                      pattern: ^(?:lbl_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+|lbl_[0123456789abcdefghjkmnpqrstvwxyz]{12})$
                     entry_type:
                       type: string
                       enum:
@@ -5709,7 +6558,7 @@ components:
           properties:
             person_id:
               type: string
-              pattern: ^[0123456789abcdefghjkmnpqrstvwxyz]{12}$
+              pattern: ^(?:per_)?[0123456789abcdefghjkmnpqrstvwxyz]{12}$
             leave_year:
               type: object
               properties:
@@ -5743,6 +6592,20 @@ components:
                   type: number
                 resets_on:
                   type: string
+                status:
+                  type: string
+                  enum:
+                    - allowance
+                    - unlimited
+                    - irregular_hours
+                  description:
+                    "How to read these figures. allowance: a holiday allowance and what is left of it.
+                    unlimited: holiday has no allowance, so allowance and remaining are 0 and
+                    taken_days and pending_days are the holiday booked. irregular_hours: irregular
+                    hours or part-year, whose holiday is 12.07% of hours worked, which HollyHR
+                    doesn't work out, so these stored figures aren't their entitlement; it wins over
+                    unlimited, as in HollyHR, and with unlimited holiday taken_days is still the
+                    holiday booked."
               required:
                 - base_allowance_days
                 - allowance_days
@@ -5751,9 +6614,11 @@ components:
                 - pending_days
                 - remaining_days
                 - resets_on
+                - status
               additionalProperties: false
             other_leave_taken:
               type: number
+              description: Days of approved leave this year that are neither holiday nor sickness.
             totals:
               type: object
               properties:
@@ -5783,6 +6648,9 @@ components:
                 - pending
                 - remaining
               additionalProperties: false
+              description:
+                "Every leave type that takes from a balance added together, including family leave such
+                as maternity: not the holiday allowance. Use annual_leave for holiday."
             categories:
               type: array
               items:
@@ -5792,7 +6660,7 @@ components:
                     type:
                       - string
                       - "null"
-                    pattern: ^toc_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$
+                    pattern: ^(?:toc_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+|toc_[0123456789abcdefghjkmnpqrstvwxyz]{12})$
                     description: Time-off category id, or null for a sickness category.
                   name:
                     type: string
@@ -5864,7 +6732,7 @@ components:
                       properties:
                         id:
                           type: string
-                          pattern: ^lbl_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$
+                          pattern: ^(?:lbl_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+|lbl_[0123456789abcdefghjkmnpqrstvwxyz]{12})$
                         entry_type:
                           type: string
                           enum:
@@ -5996,12 +6864,12 @@ components:
             properties:
               id:
                 type: string
-                pattern: ^lbl_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$
+                pattern: ^(?:lbl_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+|lbl_[0123456789abcdefghjkmnpqrstvwxyz]{12})$
               category_id:
                 type:
                   - string
                   - "null"
-                pattern: ^toc_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$
+                pattern: ^(?:toc_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+|toc_[0123456789abcdefghjkmnpqrstvwxyz]{12})$
                 description: Time-off category id, or null for a sickness category.
               category_name:
                 type: string
@@ -6105,7 +6973,7 @@ components:
       properties:
         category_id:
           type: string
-          pattern: ^toc_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$
+          pattern: ^(?:toc_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+|toc_[0123456789abcdefghjkmnpqrstvwxyz]{12})$
         entry_type:
           type: string
           enum:
@@ -6147,7 +7015,7 @@ components:
           properties:
             id:
               type: string
-              pattern: ^lbl_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$
+              pattern: ^(?:lbl_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+|lbl_[0123456789abcdefghjkmnpqrstvwxyz]{12})$
             entry_type:
               type: string
               enum:
@@ -6189,7 +7057,7 @@ components:
       properties:
         id:
           type: string
-          pattern: ^hol_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$
+          pattern: ^(?:hol_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+|hol_[0123456789abcdefghjkmnpqrstvwxyz]{12})$
         name:
           type: string
         date:
@@ -6213,12 +7081,12 @@ components:
       properties:
         id:
           type: string
-          pattern: ^doc_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$
+          pattern: ^(?:doc_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+|doc_[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$
         name:
           type: string
         person_id:
           type: string
-          pattern: ^[0123456789abcdefghjkmnpqrstvwxyz]{12}$
+          pattern: ^(?:per_)?[0123456789abcdefghjkmnpqrstvwxyz]{12}$
         category:
           type:
             - string
@@ -6258,6 +7126,7 @@ components:
           type: number
           enum:
             - 1
+            - 2
         provider:
           type:
             - string
@@ -6295,7 +7164,7 @@ components:
       properties:
         id:
           type: string
-          pattern: ^cty_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$
+          pattern: ^(?:cty_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+|cty_[0123456789abcdefghjkmnpqrstvwxyz]{12})$
         name:
           type: string
         country_code:
@@ -6342,7 +7211,7 @@ components:
       properties:
         id:
           type: string
-          pattern: ^sts_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$
+          pattern: ^(?:sts_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+|sts_[0123456789abcdefghjkmnpqrstvwxyz]{12})$
         label:
           type:
             - string
@@ -6356,7 +7225,7 @@ components:
       properties:
         id:
           type: string
-          pattern: ^wt_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$
+          pattern: ^(?:wt_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+|wt_[0123456789abcdefghjkmnpqrstvwxyz]{12})$
         label:
           type: string
       required:
@@ -6368,7 +7237,7 @@ components:
       properties:
         id:
           type: string
-          pattern: ^wp_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$
+          pattern: ^(?:wp_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+|wp_[0123456789abcdefghjkmnpqrstvwxyz]{12})$
         label:
           type: string
       required:
@@ -6380,7 +7249,7 @@ components:
       properties:
         id:
           type: string
-          pattern: ^tos_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$
+          pattern: ^(?:tos_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+|tos_[0123456789abcdefghjkmnpqrstvwxyz]{12})$
         label:
           type:
             - string
@@ -6394,17 +7263,31 @@ components:
       properties:
         id:
           type: string
-          pattern: ^toc_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$
+          pattern: ^(?:toc_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+|toc_[0123456789abcdefghjkmnpqrstvwxyz]{12})$
         name:
           type: string
         allowance_days:
           type: integer
+          description:
+            Yearly allowance in days in the company default leave policy. 0 for an hour-based type,
+            whose allowance is allowance_hours; an older hour-based type still counted in day
+            equivalents keeps them here, with allowance_hours null.
         is_discretionary:
+          type: boolean
+          description: True when bookings take nothing from a balance; the opposite of consumes_balance.
+        is_paid:
           type: boolean
         carry_over:
           type:
             - string
             - "null"
+          enum:
+            - None
+            - All
+            - Capped
+            - null
+          description: "Unused balance carried into the next leave year: None, All, or Capped at
+            carry_over_limit."
         is_active:
           type: boolean
         order:
@@ -6414,15 +7297,75 @@ components:
         updated_at:
           type: string
           format: date-time
+        unit:
+          type: string
+          enum:
+            - days
+            - hours
+          description: Whether this type is booked and counted in days or in hours.
+        allowance_hours:
+          type:
+            - number
+            - "null"
+          description:
+            Yearly allowance in hours for an hour-based type; null for a day-based type, or an
+            older hour-based type counted in day equivalents (see allowance_days).
+        carry_over_limit:
+          type:
+            - number
+            - "null"
+          description: Most that carries over when carry_over is Capped, in unit; else null.
+        carry_over_expiry_days:
+          type:
+            - integer
+            - "null"
+          description:
+            Days carried-over balance stays usable into the new leave year, not counting 29
+            February, so the last usable day is the same date every year; null never expires.
+        consumes_balance:
+          type: boolean
+          description:
+            Whether bookings take from a balance. False for types with no allowance, such as
+            unlimited holiday or unpaid leave.
+        allow_negative_balance:
+          type: boolean
+          description: Whether a booking may take the balance below zero.
+        whole_days_only:
+          type: boolean
+          description: "Whether bookings must be whole days: no half days or hours."
+        is_time_off_in_lieu:
+          type: boolean
+          description: Whether people earn this balance by claiming time worked.
+        time_off_in_lieu_expiry_days:
+          type:
+            - integer
+            - "null"
+          description:
+            "For time off in lieu: days an approved claim stays usable from the day worked; null
+            keeps it until used."
+        counts_towards_cover:
+          type: boolean
+          description: Whether bookings count towards department cover rules and locked dates.
       required:
         - id
         - name
         - allowance_days
         - is_discretionary
+        - is_paid
         - carry_over
         - is_active
         - order
         - updated_at
+        - unit
+        - allowance_hours
+        - carry_over_limit
+        - carry_over_expiry_days
+        - consumes_balance
+        - allow_negative_balance
+        - whole_days_only
+        - is_time_off_in_lieu
+        - time_off_in_lieu_expiry_days
+        - counts_towards_cover
       additionalProperties: false
     TimeOffCategoryResponse:
       type: object
@@ -6432,17 +7375,31 @@ components:
           properties:
             id:
               type: string
-              pattern: ^toc_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$
+              pattern: ^(?:toc_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+|toc_[0123456789abcdefghjkmnpqrstvwxyz]{12})$
             name:
               type: string
             allowance_days:
               type: integer
+              description:
+                Yearly allowance in days in the company default leave policy. 0 for an hour-based type,
+                whose allowance is allowance_hours; an older hour-based type still counted in day
+                equivalents keeps them here, with allowance_hours null.
             is_discretionary:
+              type: boolean
+              description: True when bookings take nothing from a balance; the opposite of consumes_balance.
+            is_paid:
               type: boolean
             carry_over:
               type:
                 - string
                 - "null"
+              enum:
+                - None
+                - All
+                - Capped
+                - null
+              description: "Unused balance carried into the next leave year: None, All, or Capped at
+                carry_over_limit."
             is_active:
               type: boolean
             order:
@@ -6452,15 +7409,75 @@ components:
             updated_at:
               type: string
               format: date-time
+            unit:
+              type: string
+              enum:
+                - days
+                - hours
+              description: Whether this type is booked and counted in days or in hours.
+            allowance_hours:
+              type:
+                - number
+                - "null"
+              description:
+                Yearly allowance in hours for an hour-based type; null for a day-based type, or an
+                older hour-based type counted in day equivalents (see allowance_days).
+            carry_over_limit:
+              type:
+                - number
+                - "null"
+              description: Most that carries over when carry_over is Capped, in unit; else null.
+            carry_over_expiry_days:
+              type:
+                - integer
+                - "null"
+              description:
+                Days carried-over balance stays usable into the new leave year, not counting 29
+                February, so the last usable day is the same date every year; null never expires.
+            consumes_balance:
+              type: boolean
+              description:
+                Whether bookings take from a balance. False for types with no allowance, such as
+                unlimited holiday or unpaid leave.
+            allow_negative_balance:
+              type: boolean
+              description: Whether a booking may take the balance below zero.
+            whole_days_only:
+              type: boolean
+              description: "Whether bookings must be whole days: no half days or hours."
+            is_time_off_in_lieu:
+              type: boolean
+              description: Whether people earn this balance by claiming time worked.
+            time_off_in_lieu_expiry_days:
+              type:
+                - integer
+                - "null"
+              description:
+                "For time off in lieu: days an approved claim stays usable from the day worked; null
+                keeps it until used."
+            counts_towards_cover:
+              type: boolean
+              description: Whether bookings count towards department cover rules and locked dates.
           required:
             - id
             - name
             - allowance_days
             - is_discretionary
+            - is_paid
             - carry_over
             - is_active
             - order
             - updated_at
+            - unit
+            - allowance_hours
+            - carry_over_limit
+            - carry_over_expiry_days
+            - consumes_balance
+            - allow_negative_balance
+            - whole_days_only
+            - is_time_off_in_lieu
+            - time_off_in_lieu_expiry_days
+            - counts_towards_cover
           additionalProperties: false
       required:
         - data
@@ -6480,12 +7497,19 @@ components:
         is_discretionary:
           type: boolean
           default: false
+          description: True for a type whose bookings take nothing from a balance.
         carry_over:
           type:
             - string
             - "null"
-          minLength: 1
-          maxLength: 32
+          enum:
+            - None
+            - All
+            - Capped
+            - null
+          description:
+            None or All (null means None). Capped is accepted only while the type is already
+            capped; set a cap in HollyHR.
         is_active:
           type: boolean
           default: true
@@ -6507,14 +7531,26 @@ components:
           type: integer
           minimum: 0
           maximum: 366
+          description:
+            New yearly allowance in days. Changes the company default leave policy, as editing it
+            in HollyHR does, and every balance worked out from it.
         is_discretionary:
           type: boolean
+          description:
+            "Must match the current value: whether a type takes from a balance is changed in
+            HollyHR."
         carry_over:
           type:
             - string
             - "null"
-          minLength: 1
-          maxLength: 32
+          enum:
+            - None
+            - All
+            - Capped
+            - null
+          description:
+            None or All (null means None). Capped is accepted only while the type is already
+            capped; set a cap in HollyHR.
         is_active:
           type: boolean
         order:
@@ -6532,17 +7568,31 @@ components:
           properties:
             id:
               type: string
-              pattern: ^toc_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$
+              pattern: ^(?:toc_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+|toc_[0123456789abcdefghjkmnpqrstvwxyz]{12})$
             name:
               type: string
             allowance_days:
               type: integer
+              description:
+                Yearly allowance in days in the company default leave policy. 0 for an hour-based type,
+                whose allowance is allowance_hours; an older hour-based type still counted in day
+                equivalents keeps them here, with allowance_hours null.
             is_discretionary:
+              type: boolean
+              description: True when bookings take nothing from a balance; the opposite of consumes_balance.
+            is_paid:
               type: boolean
             carry_over:
               type:
                 - string
                 - "null"
+              enum:
+                - None
+                - All
+                - Capped
+                - null
+              description: "Unused balance carried into the next leave year: None, All, or Capped at
+                carry_over_limit."
             is_active:
               type: boolean
             order:
@@ -6552,15 +7602,75 @@ components:
             updated_at:
               type: string
               format: date-time
+            unit:
+              type: string
+              enum:
+                - days
+                - hours
+              description: Whether this type is booked and counted in days or in hours.
+            allowance_hours:
+              type:
+                - number
+                - "null"
+              description:
+                Yearly allowance in hours for an hour-based type; null for a day-based type, or an
+                older hour-based type counted in day equivalents (see allowance_days).
+            carry_over_limit:
+              type:
+                - number
+                - "null"
+              description: Most that carries over when carry_over is Capped, in unit; else null.
+            carry_over_expiry_days:
+              type:
+                - integer
+                - "null"
+              description:
+                Days carried-over balance stays usable into the new leave year, not counting 29
+                February, so the last usable day is the same date every year; null never expires.
+            consumes_balance:
+              type: boolean
+              description:
+                Whether bookings take from a balance. False for types with no allowance, such as
+                unlimited holiday or unpaid leave.
+            allow_negative_balance:
+              type: boolean
+              description: Whether a booking may take the balance below zero.
+            whole_days_only:
+              type: boolean
+              description: "Whether bookings must be whole days: no half days or hours."
+            is_time_off_in_lieu:
+              type: boolean
+              description: Whether people earn this balance by claiming time worked.
+            time_off_in_lieu_expiry_days:
+              type:
+                - integer
+                - "null"
+              description:
+                "For time off in lieu: days an approved claim stays usable from the day worked; null
+                keeps it until used."
+            counts_towards_cover:
+              type: boolean
+              description: Whether bookings count towards department cover rules and locked dates.
           required:
             - id
             - name
             - allowance_days
             - is_discretionary
+            - is_paid
             - carry_over
             - is_active
             - order
             - updated_at
+            - unit
+            - allowance_hours
+            - carry_over_limit
+            - carry_over_expiry_days
+            - consumes_balance
+            - allow_negative_balance
+            - whole_days_only
+            - is_time_off_in_lieu
+            - time_off_in_lieu_expiry_days
+            - counts_towards_cover
           additionalProperties: false
         archived:
           type: boolean
@@ -6589,7 +7699,7 @@ components:
           type:
             - string
             - "null"
-          pattern: ^cty_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$
+          pattern: ^(?:cty_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+|cty_[0123456789abcdefghjkmnpqrstvwxyz]{12})$
         updated_at:
           type: string
           format: date-time
@@ -6623,7 +7733,7 @@ components:
               type:
                 - string
                 - "null"
-              pattern: ^cty_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$
+              pattern: ^(?:cty_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+|cty_[0123456789abcdefghjkmnpqrstvwxyz]{12})$
             updated_at:
               type: string
               format: date-time
@@ -6657,7 +7767,7 @@ components:
           type:
             - string
             - "null"
-          pattern: ^cty_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$
+          pattern: ^(?:cty_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+|cty_[0123456789abcdefghjkmnpqrstvwxyz]{12})$
       additionalProperties: false
       description: At least one supported safe time-off settings field must be provided.
       minProperties: 1
@@ -6666,7 +7776,7 @@ components:
       properties:
         id:
           type: string
-          pattern: ^dtyp_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$
+          pattern: ^(?:dtyp_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+|dtyp_[0123456789abcdefghjkmnpqrstvwxyz]{12})$
         name:
           type: string
         description:
@@ -6688,7 +7798,7 @@ components:
             properties:
               id:
                 type: string
-                pattern: ^[0123456789abcdefghjkmnpqrstvwxyz]{12}$
+                pattern: ^(?:per_)?[0123456789abcdefghjkmnpqrstvwxyz]{12}$
               work_email:
                 type:
                   - string
@@ -6723,7 +7833,7 @@ components:
                 properties:
                   id:
                     type: string
-                    pattern: ^org_unit_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$
+                    pattern: ^(?:org_unit_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+|unit_[0123456789abcdefghjkmnpqrstvwxyz]{12})$
                   name:
                     type: string
                 required:
@@ -6737,7 +7847,7 @@ components:
                 properties:
                   id:
                     type: string
-                    pattern: ^[0123456789abcdefghjkmnpqrstvwxyz]{12}$
+                    pattern: ^(?:per_)?[0123456789abcdefghjkmnpqrstvwxyz]{12}$
                   display_name:
                     type: string
                 required:
@@ -6751,7 +7861,7 @@ components:
                 properties:
                   id:
                     type: string
-                    pattern: ^wp_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$
+                    pattern: ^(?:wp_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+|wp_[0123456789abcdefghjkmnpqrstvwxyz]{12})$
                   label:
                     type: string
                 required:
@@ -6765,7 +7875,7 @@ components:
                 properties:
                   id:
                     type: string
-                    pattern: ^wt_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$
+                    pattern: ^(?:wt_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+|wt_[0123456789abcdefghjkmnpqrstvwxyz]{12})$
                   label:
                     type: string
                 required:
@@ -6779,7 +7889,7 @@ components:
                 properties:
                   id:
                     type: string
-                    pattern: ^working_pattern_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$
+                    pattern: ^(?:working_pattern_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+|wpat_[0123456789abcdefghjkmnpqrstvwxyz]{12})$
                   label:
                     type: string
                 required:
@@ -6875,7 +7985,7 @@ components:
           properties:
             id:
               type: string
-              pattern: ^[0123456789abcdefghjkmnpqrstvwxyz]{12}$
+              pattern: ^(?:per_)?[0123456789abcdefghjkmnpqrstvwxyz]{12}$
             work_email:
               type:
                 - string
@@ -6910,7 +8020,7 @@ components:
               properties:
                 id:
                   type: string
-                  pattern: ^org_unit_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$
+                  pattern: ^(?:org_unit_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+|unit_[0123456789abcdefghjkmnpqrstvwxyz]{12})$
                 name:
                   type: string
               required:
@@ -6924,7 +8034,7 @@ components:
               properties:
                 id:
                   type: string
-                  pattern: ^[0123456789abcdefghjkmnpqrstvwxyz]{12}$
+                  pattern: ^(?:per_)?[0123456789abcdefghjkmnpqrstvwxyz]{12}$
                 display_name:
                   type: string
               required:
@@ -6938,7 +8048,7 @@ components:
               properties:
                 id:
                   type: string
-                  pattern: ^wp_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$
+                  pattern: ^(?:wp_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+|wp_[0123456789abcdefghjkmnpqrstvwxyz]{12})$
                 label:
                   type: string
               required:
@@ -6952,7 +8062,7 @@ components:
               properties:
                 id:
                   type: string
-                  pattern: ^wt_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$
+                  pattern: ^(?:wt_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+|wt_[0123456789abcdefghjkmnpqrstvwxyz]{12})$
                 label:
                   type: string
               required:
@@ -6966,7 +8076,7 @@ components:
               properties:
                 id:
                   type: string
-                  pattern: ^working_pattern_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$
+                  pattern: ^(?:working_pattern_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+|wpat_[0123456789abcdefghjkmnpqrstvwxyz]{12})$
                 label:
                   type: string
               required:
@@ -7045,15 +8155,15 @@ components:
             properties:
               id:
                 type: string
-                pattern: ^time_off_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$
+                pattern: ^(?:time_off_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+|tof_[0123456789abcdefghjkmnpqrstvwxyz]{12})$
               person_id:
                 type: string
-                pattern: ^[0123456789abcdefghjkmnpqrstvwxyz]{12}$
+                pattern: ^(?:per_)?[0123456789abcdefghjkmnpqrstvwxyz]{12}$
               category_id:
                 type:
                   - string
                   - "null"
-                pattern: ^toc_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$
+                pattern: ^(?:toc_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+|toc_[0123456789abcdefghjkmnpqrstvwxyz]{12})$
                 description: Time-off category id, or null for a sickness absence.
               type:
                 type: string
@@ -7171,15 +8281,15 @@ components:
           properties:
             id:
               type: string
-              pattern: ^time_off_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$
+              pattern: ^(?:time_off_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+|tof_[0123456789abcdefghjkmnpqrstvwxyz]{12})$
             person_id:
               type: string
-              pattern: ^[0123456789abcdefghjkmnpqrstvwxyz]{12}$
+              pattern: ^(?:per_)?[0123456789abcdefghjkmnpqrstvwxyz]{12}$
             category_id:
               type:
                 - string
                 - "null"
-              pattern: ^toc_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$
+              pattern: ^(?:toc_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+|toc_[0123456789abcdefghjkmnpqrstvwxyz]{12})$
               description: Time-off category id, or null for a sickness absence.
             type:
               type: string
@@ -7299,10 +8409,10 @@ components:
       properties:
         person_id:
           type: string
-          pattern: ^[0123456789abcdefghjkmnpqrstvwxyz]{12}$
+          pattern: ^(?:per_)?[0123456789abcdefghjkmnpqrstvwxyz]{12}$
         category_id:
           type: string
-          pattern: ^toc_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$
+          pattern: ^(?:toc_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+|toc_[0123456789abcdefghjkmnpqrstvwxyz]{12})$
         start_date:
           type: string
           pattern: ^\d{4}-\d{2}-\d{2}$
@@ -7330,7 +8440,7 @@ components:
       properties:
         category_id:
           type: string
-          pattern: ^toc_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$
+          pattern: ^(?:toc_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+|toc_[0123456789abcdefghjkmnpqrstvwxyz]{12})$
         start_date:
           type: string
           pattern: ^\d{4}-\d{2}-\d{2}$
@@ -7363,15 +8473,15 @@ components:
           properties:
             id:
               type: string
-              pattern: ^time_off_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$
+              pattern: ^(?:time_off_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+|tof_[0123456789abcdefghjkmnpqrstvwxyz]{12})$
             person_id:
               type: string
-              pattern: ^[0123456789abcdefghjkmnpqrstvwxyz]{12}$
+              pattern: ^(?:per_)?[0123456789abcdefghjkmnpqrstvwxyz]{12}$
             category_id:
               type:
                 - string
                 - "null"
-              pattern: ^toc_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$
+              pattern: ^(?:toc_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+|toc_[0123456789abcdefghjkmnpqrstvwxyz]{12})$
               description: Time-off category id, or null for a sickness absence.
             type:
               type: string
@@ -7478,7 +8588,7 @@ components:
         response_note:
           type: string
           minLength: 1
-          maxLength: 512
+          maxLength: 2000
       additionalProperties: false
       description: An optional private response note for the requester. It is excluded from public
         projections, webhooks, and audit details.
@@ -7490,15 +8600,15 @@ components:
           properties:
             id:
               type: string
-              pattern: ^time_off_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$
+              pattern: ^(?:time_off_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+|tof_[0123456789abcdefghjkmnpqrstvwxyz]{12})$
             person_id:
               type: string
-              pattern: ^[0123456789abcdefghjkmnpqrstvwxyz]{12}$
+              pattern: ^(?:per_)?[0123456789abcdefghjkmnpqrstvwxyz]{12}$
             category_id:
               type:
                 - string
                 - "null"
-              pattern: ^toc_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$
+              pattern: ^(?:toc_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+|toc_[0123456789abcdefghjkmnpqrstvwxyz]{12})$
               description: Time-off category id, or null for a sickness absence.
             type:
               type: string
@@ -7605,7 +8715,7 @@ components:
             properties:
               id:
                 type: string
-                pattern: ^hol_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$
+                pattern: ^(?:hol_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+|hol_[0123456789abcdefghjkmnpqrstvwxyz]{12})$
               name:
                 type: string
               date:
@@ -7637,12 +8747,12 @@ components:
             properties:
               id:
                 type: string
-                pattern: ^doc_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$
+                pattern: ^(?:doc_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+|doc_[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$
               name:
                 type: string
               person_id:
                 type: string
-                pattern: ^[0123456789abcdefghjkmnpqrstvwxyz]{12}$
+                pattern: ^(?:per_)?[0123456789abcdefghjkmnpqrstvwxyz]{12}$
               category:
                 type:
                   - string
@@ -7701,12 +8811,12 @@ components:
           properties:
             id:
               type: string
-              pattern: ^doc_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$
+              pattern: ^(?:doc_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+|doc_[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$
             name:
               type: string
             person_id:
               type: string
-              pattern: ^[0123456789abcdefghjkmnpqrstvwxyz]{12}$
+              pattern: ^(?:per_)?[0123456789abcdefghjkmnpqrstvwxyz]{12}$
             category:
               type:
                 - string
@@ -7752,6 +8862,7 @@ components:
               type: number
               enum:
                 - 1
+                - 2
             provider:
               type:
                 - string
@@ -7801,6 +8912,7 @@ components:
               type: number
               enum:
                 - 1
+                - 2
             period:
               type: object
               properties:
@@ -7852,7 +8964,7 @@ components:
             properties:
               id:
                 type: string
-                pattern: ^cty_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$
+                pattern: ^(?:cty_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+|cty_[0123456789abcdefghjkmnpqrstvwxyz]{12})$
               name:
                 type: string
               country_code:
@@ -7907,7 +9019,7 @@ components:
             properties:
               id:
                 type: string
-                pattern: ^sts_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$
+                pattern: ^(?:sts_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+|sts_[0123456789abcdefghjkmnpqrstvwxyz]{12})$
               label:
                 type:
                   - string
@@ -7929,7 +9041,7 @@ components:
             properties:
               id:
                 type: string
-                pattern: ^wt_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$
+                pattern: ^(?:wt_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+|wt_[0123456789abcdefghjkmnpqrstvwxyz]{12})$
               label:
                 type: string
             required:
@@ -7949,7 +9061,7 @@ components:
             properties:
               id:
                 type: string
-                pattern: ^wp_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$
+                pattern: ^(?:wp_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+|wp_[0123456789abcdefghjkmnpqrstvwxyz]{12})$
               label:
                 type: string
             required:
@@ -7969,7 +9081,7 @@ components:
             properties:
               id:
                 type: string
-                pattern: ^tos_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$
+                pattern: ^(?:tos_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+|tos_[0123456789abcdefghjkmnpqrstvwxyz]{12})$
               label:
                 type:
                   - string
@@ -7991,17 +9103,32 @@ components:
             properties:
               id:
                 type: string
-                pattern: ^toc_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$
+                pattern: ^(?:toc_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+|toc_[0123456789abcdefghjkmnpqrstvwxyz]{12})$
               name:
                 type: string
               allowance_days:
                 type: integer
+                description:
+                  Yearly allowance in days in the company default leave policy. 0 for an hour-based type,
+                  whose allowance is allowance_hours; an older hour-based type still counted in day
+                  equivalents keeps them here, with allowance_hours null.
               is_discretionary:
+                type: boolean
+                description: True when bookings take nothing from a balance; the opposite of consumes_balance.
+              is_paid:
                 type: boolean
               carry_over:
                 type:
                   - string
                   - "null"
+                enum:
+                  - None
+                  - All
+                  - Capped
+                  - null
+                description:
+                  "Unused balance carried into the next leave year: None, All, or Capped at
+                  carry_over_limit."
               is_active:
                 type: boolean
               order:
@@ -8011,15 +9138,75 @@ components:
               updated_at:
                 type: string
                 format: date-time
+              unit:
+                type: string
+                enum:
+                  - days
+                  - hours
+                description: Whether this type is booked and counted in days or in hours.
+              allowance_hours:
+                type:
+                  - number
+                  - "null"
+                description:
+                  Yearly allowance in hours for an hour-based type; null for a day-based type, or an
+                  older hour-based type counted in day equivalents (see allowance_days).
+              carry_over_limit:
+                type:
+                  - number
+                  - "null"
+                description: Most that carries over when carry_over is Capped, in unit; else null.
+              carry_over_expiry_days:
+                type:
+                  - integer
+                  - "null"
+                description:
+                  Days carried-over balance stays usable into the new leave year, not counting 29
+                  February, so the last usable day is the same date every year; null never expires.
+              consumes_balance:
+                type: boolean
+                description:
+                  Whether bookings take from a balance. False for types with no allowance, such as
+                  unlimited holiday or unpaid leave.
+              allow_negative_balance:
+                type: boolean
+                description: Whether a booking may take the balance below zero.
+              whole_days_only:
+                type: boolean
+                description: "Whether bookings must be whole days: no half days or hours."
+              is_time_off_in_lieu:
+                type: boolean
+                description: Whether people earn this balance by claiming time worked.
+              time_off_in_lieu_expiry_days:
+                type:
+                  - integer
+                  - "null"
+                description:
+                  "For time off in lieu: days an approved claim stays usable from the day worked; null
+                  keeps it until used."
+              counts_towards_cover:
+                type: boolean
+                description: Whether bookings count towards department cover rules and locked dates.
             required:
               - id
               - name
               - allowance_days
               - is_discretionary
+              - is_paid
               - carry_over
               - is_active
               - order
               - updated_at
+              - unit
+              - allowance_hours
+              - carry_over_limit
+              - carry_over_expiry_days
+              - consumes_balance
+              - allow_negative_balance
+              - whole_days_only
+              - is_time_off_in_lieu
+              - time_off_in_lieu_expiry_days
+              - counts_towards_cover
             additionalProperties: false
       required:
         - data
@@ -8034,7 +9221,7 @@ components:
             properties:
               id:
                 type: string
-                pattern: ^dtyp_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$
+                pattern: ^(?:dtyp_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+|dtyp_[0123456789abcdefghjkmnpqrstvwxyz]{12})$
               name:
                 type: string
               description:
@@ -8054,7 +9241,7 @@ components:
       properties:
         id:
           type: string
-          pattern: ^wh_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$
+          pattern: ^(?:wh_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+|wh_[0123456789abcdefghjkmnpqrstvwxyz]{12})$
         name:
           type: string
         url:
@@ -8137,7 +9324,7 @@ components:
             properties:
               id:
                 type: string
-                pattern: ^wh_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$
+                pattern: ^(?:wh_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+|wh_[0123456789abcdefghjkmnpqrstvwxyz]{12})$
               name:
                 type: string
               url:
@@ -8221,7 +9408,7 @@ components:
           properties:
             id:
               type: string
-              pattern: ^wh_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$
+              pattern: ^(?:wh_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+|wh_[0123456789abcdefghjkmnpqrstvwxyz]{12})$
             name:
               type: string
             url:
@@ -8305,7 +9492,7 @@ components:
           properties:
             id:
               type: string
-              pattern: ^wh_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$
+              pattern: ^(?:wh_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+|wh_[0123456789abcdefghjkmnpqrstvwxyz]{12})$
             name:
               type: string
             url:
@@ -8485,7 +9672,7 @@ components:
           properties:
             id:
               type: string
-              pattern: ^wh_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$
+              pattern: ^(?:wh_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+|wh_[0123456789abcdefghjkmnpqrstvwxyz]{12})$
             name:
               type: string
             url:
@@ -8584,10 +9771,10 @@ components:
       properties:
         id:
           type: string
-          pattern: ^whd_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$
+          pattern: ^(?:whd_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+|whd_[0123456789abcdefghjkmnpqrstvwxyz]{12})$
         webhook_id:
           type: string
-          pattern: ^wh_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$
+          pattern: ^(?:wh_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+|wh_[0123456789abcdefghjkmnpqrstvwxyz]{12})$
         event_id:
           type: string
         event_type:
@@ -8752,10 +9939,10 @@ components:
       properties:
         id:
           type: string
-          pattern: ^whd_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$
+          pattern: ^(?:whd_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+|whd_[0123456789abcdefghjkmnpqrstvwxyz]{12})$
         webhook_id:
           type: string
-          pattern: ^wh_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$
+          pattern: ^(?:wh_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+|wh_[0123456789abcdefghjkmnpqrstvwxyz]{12})$
         event_id:
           type: string
         event_type:
@@ -8923,7 +10110,7 @@ components:
       properties:
         webhook_id:
           type: string
-          pattern: ^wh_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$
+          pattern: ^(?:wh_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+|wh_[0123456789abcdefghjkmnpqrstvwxyz]{12})$
         endpoint_status:
           type: string
           enum:
@@ -9057,10 +10244,10 @@ components:
             properties:
               id:
                 type: string
-                pattern: ^whd_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$
+                pattern: ^(?:whd_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+|whd_[0123456789abcdefghjkmnpqrstvwxyz]{12})$
               webhook_id:
                 type: string
-                pattern: ^wh_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$
+                pattern: ^(?:wh_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+|wh_[0123456789abcdefghjkmnpqrstvwxyz]{12})$
               event_id:
                 type: string
               event_type:
@@ -9204,10 +10391,10 @@ components:
           properties:
             id:
               type: string
-              pattern: ^whd_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$
+              pattern: ^(?:whd_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+|whd_[0123456789abcdefghjkmnpqrstvwxyz]{12})$
             webhook_id:
               type: string
-              pattern: ^wh_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$
+              pattern: ^(?:wh_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+|wh_[0123456789abcdefghjkmnpqrstvwxyz]{12})$
             event_id:
               type: string
             event_type:
@@ -9381,10 +10568,10 @@ components:
           properties:
             id:
               type: string
-              pattern: ^whd_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$
+              pattern: ^(?:whd_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+|whd_[0123456789abcdefghjkmnpqrstvwxyz]{12})$
             webhook_id:
               type: string
-              pattern: ^wh_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$
+              pattern: ^(?:wh_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+|wh_[0123456789abcdefghjkmnpqrstvwxyz]{12})$
             event_id:
               type: string
             event_type:
@@ -9514,7 +10701,7 @@ components:
           properties:
             webhook_id:
               type: string
-              pattern: ^wh_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$
+              pattern: ^(?:wh_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+|wh_[0123456789abcdefghjkmnpqrstvwxyz]{12})$
             endpoint_status:
               type: string
               enum:
@@ -9702,7 +10889,7 @@ components:
           type: string
         delivery_id:
           type: string
-          pattern: ^whd_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$
+          pattern: ^(?:whd_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+|whd_[0123456789abcdefghjkmnpqrstvwxyz]{12})$
         event_type:
           type: string
           enum:
@@ -9755,7 +10942,7 @@ components:
               type: string
             delivery_id:
               type: string
-              pattern: ^whd_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$
+              pattern: ^(?:whd_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+|whd_[0123456789abcdefghjkmnpqrstvwxyz]{12})$
             event_type:
               type: string
               enum:
@@ -10146,7 +11333,8 @@ paths:
         Creates an active person using the safe setup field set. Requires an Idempotency-Key
         header. The endpoint does not send invite emails, create departments implicitly, or accept
         personal email, home contact data, date of birth, demographics, compensation, bank,
-        tax/government identifiers, notes, or avatar bytes.
+        tax/government identifiers, notes, or avatar bytes. The person has no login access until
+        they are invited in HollyHR; their time off and balances work through the API straight away.
       security:
         - ApiKeyAuth: []
       x-required-scope: people:write
@@ -10250,7 +11438,7 @@ paths:
       parameters:
         - schema:
             type: string
-            pattern: ^[0123456789abcdefghjkmnpqrstvwxyz]{12}$
+            pattern: ^(?:per_)?[0123456789abcdefghjkmnpqrstvwxyz]{12}$
             description: Stable opaque 12-character tenant-person id.
           required: true
           description: Stable opaque 12-character tenant-person id.
@@ -10359,7 +11547,7 @@ paths:
       parameters:
         - schema:
             type: string
-            pattern: ^[0123456789abcdefghjkmnpqrstvwxyz]{12}$
+            pattern: ^(?:per_)?[0123456789abcdefghjkmnpqrstvwxyz]{12}$
             description: Stable opaque 12-character tenant-person id.
           required: true
           description: Stable opaque 12-character tenant-person id.
@@ -10500,7 +11688,7 @@ paths:
       parameters:
         - schema:
             type: string
-            pattern: ^[0123456789abcdefghjkmnpqrstvwxyz]{12}$
+            pattern: ^(?:per_)?[0123456789abcdefghjkmnpqrstvwxyz]{12}$
             description: Stable opaque 12-character tenant-person id.
           required: true
           description: Stable opaque 12-character tenant-person id.
@@ -10611,7 +11799,7 @@ paths:
       parameters:
         - schema:
             type: string
-            pattern: ^[0123456789abcdefghjkmnpqrstvwxyz]{12}$
+            pattern: ^(?:per_)?[0123456789abcdefghjkmnpqrstvwxyz]{12}$
             description: Stable opaque 12-character tenant-person id.
           required: true
           description: Stable opaque 12-character tenant-person id.
@@ -10690,7 +11878,7 @@ paths:
       parameters:
         - schema:
             type: string
-            pattern: ^[0123456789abcdefghjkmnpqrstvwxyz]{12}$
+            pattern: ^(?:per_)?[0123456789abcdefghjkmnpqrstvwxyz]{12}$
             description: Stable opaque 12-character tenant-person id.
           required: true
           description: Stable opaque 12-character tenant-person id.
@@ -10872,7 +12060,7 @@ paths:
       parameters:
         - schema:
             type: string
-            pattern: ^[0123456789abcdefghjkmnpqrstvwxyz]{12}$
+            pattern: ^(?:per_)?[0123456789abcdefghjkmnpqrstvwxyz]{12}$
             description: Stable opaque 12-character tenant-person id.
           required: true
           description: Stable opaque 12-character tenant-person id.
@@ -10980,7 +12168,7 @@ paths:
       parameters:
         - schema:
             type: string
-            pattern: ^[0123456789abcdefghjkmnpqrstvwxyz]{12}$
+            pattern: ^(?:per_)?[0123456789abcdefghjkmnpqrstvwxyz]{12}$
             description: Stable opaque 12-character tenant-person id.
           required: true
           description: Stable opaque 12-character tenant-person id.
@@ -11112,19 +12300,23 @@ paths:
         - Time Off
       summary: Fetch a person's time-off balance explanation
       description:
-        Returns the same time-off balance read model used by the HollyHR app for one person,
+        "Returns the same time-off balance read model used by the HollyHR app for one person,
         calculated within the organisation's configured leave year. The response includes
         backwards-compatible annual-leave totals plus category-level allowance, approved usage,
         pending reservations, remaining balance, and the stored duration metadata basis used for the
-        calculation. A sickness category is reported as `Absence` with a null category_id, and no
-        sick-day total is exposed.
+        calculation. Read `annual_leave.status` before the holiday figures: `unlimited` means
+        holiday has no allowance and `taken_days` is what was booked; `irregular_hours` means the
+        person works irregular hours or part-year, whose holiday is 12.07% of hours worked, so the
+        stored figures aren't their entitlement. `totals` adds every leave type that takes from a
+        balance, family leave included, so it is not the holiday allowance. A sickness category is
+        reported as `Absence` with a null category_id, and no sick-day total is exposed."
       security:
         - ApiKeyAuth: []
       x-required-scope: time_off:read
       parameters:
         - schema:
             type: string
-            pattern: ^[0123456789abcdefghjkmnpqrstvwxyz]{12}$
+            pattern: ^(?:per_)?[0123456789abcdefghjkmnpqrstvwxyz]{12}$
             description: Stable opaque 12-character tenant-person id.
           required: true
           description: Stable opaque 12-character tenant-person id.
@@ -11205,7 +12397,7 @@ paths:
       parameters:
         - schema:
             type: string
-            pattern: ^[0123456789abcdefghjkmnpqrstvwxyz]{12}$
+            pattern: ^(?:per_)?[0123456789abcdefghjkmnpqrstvwxyz]{12}$
             description: Stable opaque 12-character tenant-person id.
           required: true
           description: Stable opaque 12-character tenant-person id.
@@ -11311,7 +12503,7 @@ paths:
       parameters:
         - schema:
             type: string
-            pattern: ^[0123456789abcdefghjkmnpqrstvwxyz]{12}$
+            pattern: ^(?:per_)?[0123456789abcdefghjkmnpqrstvwxyz]{12}$
             description: Stable opaque 12-character tenant-person id.
           required: true
           description: Stable opaque 12-character tenant-person id.
@@ -11413,7 +12605,7 @@ paths:
       parameters:
         - schema:
             type: string
-            pattern: ^[0123456789abcdefghjkmnpqrstvwxyz]{12}$
+            pattern: ^(?:per_)?[0123456789abcdefghjkmnpqrstvwxyz]{12}$
             description: Stable opaque 12-character tenant-person id.
           required: true
           description: Stable opaque 12-character tenant-person id.
@@ -11552,7 +12744,7 @@ paths:
       parameters:
         - schema:
             type: string
-            pattern: ^[0123456789abcdefghjkmnpqrstvwxyz]{12}$
+            pattern: ^(?:per_)?[0123456789abcdefghjkmnpqrstvwxyz]{12}$
             description: Stable opaque 12-character tenant-person id.
           required: true
           description: Stable opaque 12-character tenant-person id.
@@ -11684,17 +12876,18 @@ paths:
       summary: Get a person's employment details
       description:
         Returns the safe employment projection for one person, including job title, department,
-        manager, work place, work type, start date, end date, and updated timestamp. The projection
-        intentionally excludes compensation, notice pay, payroll data, reason, notes, personal
-        contact data, date of birth, demographics, bank, tax/government identifiers, and avatar
-        bytes.
+        manager, work place, work type, today's legal employer, employment country and payroll
+        handling, start date, end date, and updated timestamp. A null legal employer means not
+        confirmed (always so before employer setup) or not applicable. The projection intentionally
+        excludes compensation, notice pay, payroll data, reason, notes, personal contact data, date
+        of birth, demographics, bank, tax/government identifiers, and avatar bytes.
       security:
         - ApiKeyAuth: []
       x-required-scope: people:read
       parameters:
         - schema:
             type: string
-            pattern: ^[0123456789abcdefghjkmnpqrstvwxyz]{12}$
+            pattern: ^(?:per_)?[0123456789abcdefghjkmnpqrstvwxyz]{12}$
             description: Stable opaque 12-character tenant-person id.
           required: true
           description: Stable opaque 12-character tenant-person id.
@@ -11792,16 +12985,20 @@ paths:
         - People
       summary: Update a person's employment details
       description: Updates the safe employment subset for one person. Requires Idempotency-Key and
-        If-Match headers. The endpoint does not accept compensation, notice pay, payroll data,
-        reason, notes, personal contact data, date of birth, demographics, bank, tax/government
-        identifiers, or avatar bytes.
+        If-Match headers. legal_employer_id, employment_country_code and payroll_handling are dated
+        facts from start_date; setting them also needs the employers:write scope (403 without it)
+        and confirmed employer setup (409 before it), UK payroll needs employment country GB, an EOR
+        can never be in UK payroll, and a contractor or volunteer cannot be newly given an employer.
+        The endpoint does not accept compensation, notice pay, payroll data, reason, notes, personal
+        contact data, date of birth, demographics, bank, tax/government identifiers, or avatar
+        bytes.
       security:
         - ApiKeyAuth: []
       x-required-scope: people:write
       parameters:
         - schema:
             type: string
-            pattern: ^[0123456789abcdefghjkmnpqrstvwxyz]{12}$
+            pattern: ^(?:per_)?[0123456789abcdefghjkmnpqrstvwxyz]{12}$
             description: Stable opaque 12-character tenant-person id.
           required: true
           description: Stable opaque 12-character tenant-person id.
@@ -11944,7 +13141,7 @@ paths:
       parameters:
         - schema:
             type: string
-            pattern: ^[0123456789abcdefghjkmnpqrstvwxyz]{12}$
+            pattern: ^(?:per_)?[0123456789abcdefghjkmnpqrstvwxyz]{12}$
             description: Stable opaque 12-character tenant-person id.
           required: true
           description: Stable opaque 12-character tenant-person id.
@@ -12025,17 +13222,19 @@ paths:
       tags:
         - People
       summary: Create a person's employment-history entry
-      description: Creates a safe dated employment-history entry for one person. Requires an
-        Idempotency-Key header. Omitted employment fields inherit the person's current public
-        employment values. The endpoint does not accept compensation, salary-change history, reason,
-        notes, payroll data, or other sensitive employment context.
+      description:
+        Creates a safe dated employment-history entry for one person. Requires Idempotency-Key
+        and If-Match headers; If-Match is the ETag from GET /people/{personId}/employment, because a
+        new entry changes the person's current employment. Omitted employment fields inherit the
+        person's current public employment values. The endpoint does not accept compensation,
+        salary-change history, reason, notes, payroll data, or other sensitive employment context.
       security:
         - ApiKeyAuth: []
       x-required-scope: people:write
       parameters:
         - schema:
             type: string
-            pattern: ^[0123456789abcdefghjkmnpqrstvwxyz]{12}$
+            pattern: ^(?:per_)?[0123456789abcdefghjkmnpqrstvwxyz]{12}$
             description: Stable opaque 12-character tenant-person id.
           required: true
           description: Stable opaque 12-character tenant-person id.
@@ -12054,6 +13253,19 @@ paths:
             Required for mutation requests. Reuse the same key only when retrying the exact same
             request.
           name: Idempotency-Key
+          in: header
+        - schema:
+            type: string
+            description:
+              Required for conditional updates. Use the exact HollyHR-Resource-ETag returned by the
+              corresponding resource GET endpoint. The standard ETag remains available for HTTP
+              cache validation and may be weakened by a hosting layer.
+          required: true
+          description:
+            Required for conditional updates. Use the exact HollyHR-Resource-ETag returned by the
+            corresponding resource GET endpoint. The standard ETag remains available for HTTP cache
+            validation and may be weakened by a hosting layer.
+          name: If-Match
           in: header
       requestBody:
         required: true
@@ -12109,6 +13321,18 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorEnvelope"
+        "412":
+          description: If-Match does not match the current employment version.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "428":
+          description: If-Match header is required.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
         "429":
           description: Rate limited. Responses include Retry-After and rate-limit metadata where available.
           headers:
@@ -12151,7 +13375,7 @@ paths:
       parameters:
         - schema:
             type: string
-            pattern: ^[0123456789abcdefghjkmnpqrstvwxyz]{12}$
+            pattern: ^(?:per_)?[0123456789abcdefghjkmnpqrstvwxyz]{12}$
             description: Stable opaque 12-character tenant-person id.
           required: true
           description: Stable opaque 12-character tenant-person id.
@@ -12159,7 +13383,7 @@ paths:
           in: path
         - schema:
             type: string
-            pattern: ^eh_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$
+            pattern: ^(?:eh_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+|eh_[0123456789abcdefghjkmnpqrstvwxyz]{12})$
             description: Encrypted public employment-history id.
           required: true
           description: Encrypted public employment-history id.
@@ -12270,7 +13494,7 @@ paths:
       parameters:
         - schema:
             type: string
-            pattern: ^[0123456789abcdefghjkmnpqrstvwxyz]{12}$
+            pattern: ^(?:per_)?[0123456789abcdefghjkmnpqrstvwxyz]{12}$
             description: Stable opaque 12-character tenant-person id.
           required: true
           description: Stable opaque 12-character tenant-person id.
@@ -12278,7 +13502,7 @@ paths:
           in: path
         - schema:
             type: string
-            pattern: ^eh_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$
+            pattern: ^(?:eh_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+|eh_[0123456789abcdefghjkmnpqrstvwxyz]{12})$
             description: Encrypted public employment-history id.
           required: true
           description: Encrypted public employment-history id.
@@ -12434,7 +13658,7 @@ paths:
           in: query
         - schema:
             type: string
-            pattern: ^[0123456789abcdefghjkmnpqrstvwxyz]{12}$
+            pattern: ^(?:per_)?[0123456789abcdefghjkmnpqrstvwxyz]{12}$
           required: false
           name: person_id
           in: query
@@ -12544,9 +13768,10 @@ paths:
       description:
         "Creates a time-off record for a person using an active organisation time-off category.
         Requires an Idempotency-Key header. The endpoint follows HollyHR approval policy: records
-        are pending when the person has a reporting manager and approved otherwise. It does not
-        accept notes, approval decisions, rejection reasons, health details, raw person ids, or
-        status overrides."
+        are pending when the person has a reporting manager and approved otherwise. Time off for a
+        person without login access is recorded approved, as HR booking for them in HollyHR is: they
+        cannot make a request for anyone to approve. It does not accept notes, approval decisions,
+        rejection reasons, health details, raw person ids, or status overrides."
       security:
         - ApiKeyAuth: []
       x-required-scope: time_off:write
@@ -12615,6 +13840,18 @@ paths:
                 $ref: "#/components/schemas/ErrorEnvelope"
         "409":
           description: Conflict, such as an idempotency mismatch or overlapping pending/approved time off.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "422":
+          description:
+            "The time off cannot be booked as asked (unprocessable_entity): for example the dates
+            include no working time, the person has no leave policy, the dates start before their
+            employment start date (or, for a person without login access, before the start of the
+            previous leave year), or the person has left or has a leaving date, or the person is a
+            contractor or a volunteer (they have no time off in HollyHR, even with a sign-in). The
+            message says what to change."
           content:
             application/json:
               schema:
@@ -12749,7 +13986,7 @@ paths:
       parameters:
         - schema:
             type: string
-            pattern: ^time_off_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$
+            pattern: ^(?:time_off_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+|tof_[0123456789abcdefghjkmnpqrstvwxyz]{12})$
             description: Encrypted public time-off id.
           required: true
           description: Encrypted public time-off id.
@@ -12858,7 +14095,7 @@ paths:
       parameters:
         - schema:
             type: string
-            pattern: ^time_off_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$
+            pattern: ^(?:time_off_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+|tof_[0123456789abcdefghjkmnpqrstvwxyz]{12})$
             description: Encrypted public time-off id.
           required: true
           description: Encrypted public time-off id.
@@ -12951,6 +14188,16 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorEnvelope"
+        "422":
+          description:
+            "The time off cannot be changed as asked (unprocessable_entity): for example the dates
+            include no working time, the person has no leave policy, the new start_date is before
+            their employment start date, or the change would make it end after their leaving date.
+            The message says what to change."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
         "428":
           description: If-Match header is required.
           content:
@@ -12999,7 +14246,7 @@ paths:
       parameters:
         - schema:
             type: string
-            pattern: ^time_off_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$
+            pattern: ^(?:time_off_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+|tof_[0123456789abcdefghjkmnpqrstvwxyz]{12})$
             description: Encrypted public time-off id.
           required: true
           description: Encrypted public time-off id.
@@ -13069,7 +14316,10 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorEnvelope"
         "403":
-          description: Missing scope or plan entitlement.
+          description:
+            "Missing scope or plan entitlement, or access delegated by a person (such as an AI
+            assistant connected as them) deciding their own request: nobody decides their own time
+            off."
           content:
             application/json:
               schema:
@@ -13088,6 +14338,14 @@ paths:
                 $ref: "#/components/schemas/ErrorEnvelope"
         "412":
           description: If-Match does not match the current resource version.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "422":
+          description:
+            Time off ends after the person's recorded leaving date (unprocessable_entity). Cancel
+            or change the request in HollyHR instead.
           content:
             application/json:
               schema:
@@ -13140,7 +14398,7 @@ paths:
       parameters:
         - schema:
             type: string
-            pattern: ^time_off_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$
+            pattern: ^(?:time_off_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+|tof_[0123456789abcdefghjkmnpqrstvwxyz]{12})$
             description: Encrypted public time-off id.
           required: true
           description: Encrypted public time-off id.
@@ -13210,7 +14468,10 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorEnvelope"
         "403":
-          description: Missing scope or plan entitlement.
+          description:
+            "Missing scope or plan entitlement, or access delegated by a person (such as an AI
+            assistant connected as them) deciding their own request: nobody decides their own time
+            off."
           content:
             application/json:
               schema:
@@ -13280,7 +14541,7 @@ paths:
       parameters:
         - schema:
             type: string
-            pattern: ^time_off_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$
+            pattern: ^(?:time_off_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+|tof_[0123456789abcdefghjkmnpqrstvwxyz]{12})$
             description: Encrypted public time-off id.
           required: true
           description: Encrypted public time-off id.
@@ -13720,7 +14981,7 @@ paths:
           in: query
         - schema:
             type: string
-            pattern: ^[0123456789abcdefghjkmnpqrstvwxyz]{12}$
+            pattern: ^(?:per_)?[0123456789abcdefghjkmnpqrstvwxyz]{12}$
           required: false
           name: person_id
           in: query
@@ -13796,7 +15057,7 @@ paths:
       parameters:
         - schema:
             type: string
-            pattern: ^doc_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$
+            pattern: ^(?:doc_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+|doc_[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$
             description: Encrypted public document id.
           required: true
           description: Encrypted public document id.
@@ -13922,7 +15183,7 @@ paths:
         - schema:
             type: string
             minLength: 1
-          required: false
+          required: true
           name: resource_id
           in: query
         - schema:
@@ -14073,7 +15334,11 @@ paths:
         and/or payroll_financial) are included as additional CSV columns; bank details are never
         included under any grant. The optional provider preset (currently xero_payroll_uk) adds
         provider-shaped upload-template and readiness files for that provider's employee-import
-        workflow without widening the exported data.
+        workflow without widening the exported data. Existing workspaces keep version one until
+        employer setup is activated. Activated workspaces must select employer_id and receive
+        version two employer-specific files; unknown dated facts block a complete handoff.
+        gap_report=true returns a clearly incomplete report without provider files or sensitive
+        granted values.
       security:
         - ApiKeyAuth: []
       x-required-scope: payroll_exports:read
@@ -14084,6 +15349,21 @@ paths:
               - xero_payroll_uk
           required: false
           name: provider
+          in: query
+        - schema:
+            type: string
+            maxLength: 1024
+            pattern: ^(?:employer_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+|emp_[0123456789abcdefghjkmnpqrstvwxyz]{12})$
+          required: false
+          name: employer_id
+          in: query
+        - schema:
+            type: string
+            enum:
+              - "true"
+              - "false"
+          required: false
+          name: gap_report
           in: query
       responses:
         "200":
@@ -14141,15 +15421,20 @@ paths:
       tags:
         - Exports
       summary: Download the pay-period payroll changes export
-      description:
-        "Returns starters, leavers, employment changes, and compensation/bank change flags for
-        an inclusive pay-period date range (from/to, YYYY-MM-DD, max 400 days). This is the
-        changes-only companion to the payroll readiness export: it tells a payroll operator,
-        accountant, or bureau what to update without re-keying the whole employee list. By default
-        sensitive payroll values are not included — compensation and bank changes are flags with
-        effective dates only. When the organisation has an active ADR-0009 grant with API exports
-        enabled, granted value tiers appear as additional columns in the starters/leavers files;
-        per-change historical amounts and bank details are never included."
+      description: "Returns starters, leavers, employment changes, compensation/bank change flags,
+        sickness absences (dates and day counts for Statutory Sick Pay, never the reason or health
+        detail) and approved other leave (leave type, Paid or Unpaid, dates and the amount inside
+        the period in the booking's unit, never its notes) for an inclusive pay-period date range
+        (from/to, YYYY-MM-DD, max 400 days). This is the changes-only companion to the payroll
+        readiness export: it tells a payroll operator, accountant, or bureau what to update without
+        re-keying the whole employee list. By default sensitive payroll values are not included —
+        compensation and bank changes are flags with effective dates only. When the organisation has
+        an active ADR-0009 grant with API exports enabled, granted value tiers appear as additional
+        columns in the starters/leavers files; per-change historical amounts and bank details are
+        never included. Activated employer-aware workspaces must select employer_id. Version two
+        files partition dated employment and historical corrections by employer; unresolved facts or
+        in-period transfers block a complete handoff. gap_report=true returns an incomplete report
+        for manual review."
       security:
         - ApiKeyAuth: []
       x-required-scope: payroll_exports:read
@@ -14165,6 +15450,21 @@ paths:
             pattern: ^\d{4}-\d{2}-\d{2}$
           required: true
           name: to
+          in: query
+        - schema:
+            type: string
+            maxLength: 1024
+            pattern: ^(?:employer_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+|emp_[0123456789abcdefghjkmnpqrstvwxyz]{12})$
+          required: false
+          name: employer_id
+          in: query
+        - schema:
+            type: string
+            enum:
+              - "true"
+              - "false"
+          required: false
+          name: gap_report
           in: query
       responses:
         "200":
@@ -14216,6 +15516,409 @@ paths:
                 $ref: "#/components/schemas/ErrorEnvelope"
       x-hollyhr-domain-capabilities:
         - payroll.changes.export
+  /employers:
+    get:
+      operationId: listEmployers
+      tags:
+        - Employers
+      summary: List employers
+      description: "Lists every company in the employer register, including archived ones so dated
+        employment references always resolve. Every workspace has its own company (`is_default`),
+        created automatically. An employer of record (`category: eor`) is the actual local
+        contracting entity; `provider_brand` alone is never the employer. Contains no people,
+        payroll account, tax, bank or salary data; an employer read never lists employees."
+      security:
+        - ApiKeyAuth: []
+      x-required-scope: employers:read
+      responses:
+        "200":
+          description: The employer register.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EmployerList"
+        "400":
+          description: Invalid request.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "401":
+          description: Missing, malformed, unknown, revoked, or expired API key.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "403":
+          description: Missing scope or plan entitlement.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "429":
+          description: Rate limited. Responses include Retry-After and rate-limit metadata where available.
+          headers:
+            Retry-After:
+              schema:
+                type: string
+              description: Seconds to wait before retrying the request.
+            RateLimit-Limit:
+              schema:
+                type: string
+              description: Current route bucket limit.
+            RateLimit-Remaining:
+              schema:
+                type: string
+              description: Requests remaining in the current route bucket window.
+            RateLimit-Reset:
+              schema:
+                type: string
+              description: Seconds until the current route bucket resets.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+      x-hollyhr-domain-capabilities:
+        - organisation.employers.view
+    post:
+      operationId: createEmployer
+      tags:
+        - Employers
+      summary: Add an employer
+      description: "Adds another of your companies or an EOR's local contracting entity. Requires an
+        Idempotency-Key header. Adding a company assigns nobody: people's employers change only
+        through dated employment writes, which need confirmed employer setup."
+      security:
+        - ApiKeyAuth: []
+      x-required-scope: employers:write
+      parameters:
+        - schema:
+            type: string
+            minLength: 8
+            maxLength: 255
+            pattern: ^[\x20-\x7E]+$
+            description:
+              Required for mutation requests. Reuse the same key only when retrying the exact same
+              request.
+          required: true
+          description:
+            Required for mutation requests. Reuse the same key only when retrying the exact same
+            request.
+          name: Idempotency-Key
+          in: header
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateEmployerRequest"
+      responses:
+        "201":
+          description: The created employer.
+          headers:
+            ETag:
+              schema:
+                type: string
+              description: Strong version tag for conditional updates.
+            HollyHR-Resource-ETag:
+              schema:
+                type: string
+              description:
+                Strong resource validator for If-Match conditional writes. Unlike the standard ETag
+                cache validator, hosting layers must preserve this value unchanged.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EmployerResponse"
+        "400":
+          description: Invalid request.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "401":
+          description: Missing, malformed, unknown, revoked, or expired API key.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "403":
+          description: Missing scope or plan entitlement.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "409":
+          description:
+            Conflict, such as additional employers not yet available for this workspace or an
+            idempotency mismatch.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "429":
+          description: Rate limited. Responses include Retry-After and rate-limit metadata where available.
+          headers:
+            Retry-After:
+              schema:
+                type: string
+              description: Seconds to wait before retrying the request.
+            RateLimit-Limit:
+              schema:
+                type: string
+              description: Current route bucket limit.
+            RateLimit-Remaining:
+              schema:
+                type: string
+              description: Requests remaining in the current route bucket window.
+            RateLimit-Reset:
+              schema:
+                type: string
+              description: Seconds until the current route bucket resets.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+      x-hollyhr-domain-capabilities:
+        - organisation.employers.manage
+  /employers/{employerId}:
+    get:
+      operationId: getEmployer
+      tags:
+        - Employers
+      summary: Fetch one employer
+      description: Fetches one employer, including archived ones. Cross-tenant, malformed or
+        wrong-resource ids return 404.
+      security:
+        - ApiKeyAuth: []
+      x-required-scope: employers:read
+      parameters:
+        - schema:
+            type: string
+            maxLength: 1024
+            pattern: ^(?:employer_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+|emp_[0123456789abcdefghjkmnpqrstvwxyz]{12})$
+            description: Opaque tenant-bound employer id.
+          required: true
+          description: Opaque tenant-bound employer id.
+          name: employerId
+          in: path
+        - schema:
+            type: string
+            description: Optional cache validator. Returns 304 when it matches the current ETag.
+          required: false
+          description: Optional cache validator. Returns 304 when it matches the current ETag.
+          name: If-None-Match
+          in: header
+      responses:
+        "200":
+          description: An employer.
+          headers:
+            ETag:
+              schema:
+                type: string
+              description: Strong version tag for conditional updates.
+            HollyHR-Resource-ETag:
+              schema:
+                type: string
+              description:
+                Strong resource validator for If-Match conditional writes. Unlike the standard ETag
+                cache validator, hosting layers must preserve this value unchanged.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EmployerResponse"
+        "304":
+          description: The supplied If-None-Match value matches the current employer version.
+        "400":
+          description: Invalid request.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "401":
+          description: Missing, malformed, unknown, revoked, or expired API key.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "403":
+          description: Missing scope or plan entitlement.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "404":
+          description: Employer not found.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "429":
+          description: Rate limited. Responses include Retry-After and rate-limit metadata where available.
+          headers:
+            Retry-After:
+              schema:
+                type: string
+              description: Seconds to wait before retrying the request.
+            RateLimit-Limit:
+              schema:
+                type: string
+              description: Current route bucket limit.
+            RateLimit-Remaining:
+              schema:
+                type: string
+              description: Requests remaining in the current route bucket window.
+            RateLimit-Reset:
+              schema:
+                type: string
+              description: Seconds until the current route bucket resets.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+      x-hollyhr-domain-capabilities:
+        - organisation.employers.view
+    patch:
+      operationId: updateEmployer
+      tags:
+        - Employers
+      summary: Correct or archive an employer
+      description:
+        Corrects employer details or archives a company. Requires Idempotency-Key and If-Match
+        headers. Category never changes (record a new company instead), your own default company
+        cannot be archived, and once employer setup is confirmed a `correction_reason` is required.
+        Old and new details are audited.
+      security:
+        - ApiKeyAuth: []
+      x-required-scope: employers:write
+      parameters:
+        - schema:
+            type: string
+            maxLength: 1024
+            pattern: ^(?:employer_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+|emp_[0123456789abcdefghjkmnpqrstvwxyz]{12})$
+            description: Opaque tenant-bound employer id.
+          required: true
+          description: Opaque tenant-bound employer id.
+          name: employerId
+          in: path
+        - schema:
+            type: string
+            minLength: 8
+            maxLength: 255
+            pattern: ^[\x20-\x7E]+$
+            description:
+              Required for mutation requests. Reuse the same key only when retrying the exact same
+              request.
+          required: true
+          description:
+            Required for mutation requests. Reuse the same key only when retrying the exact same
+            request.
+          name: Idempotency-Key
+          in: header
+        - schema:
+            type: string
+            description:
+              Required for conditional updates. Use the exact HollyHR-Resource-ETag returned by the
+              corresponding resource GET endpoint. The standard ETag remains available for HTTP
+              cache validation and may be weakened by a hosting layer.
+          required: true
+          description:
+            Required for conditional updates. Use the exact HollyHR-Resource-ETag returned by the
+            corresponding resource GET endpoint. The standard ETag remains available for HTTP cache
+            validation and may be weakened by a hosting layer.
+          name: If-Match
+          in: header
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateEmployerRequest"
+      responses:
+        "200":
+          description: The updated employer.
+          headers:
+            ETag:
+              schema:
+                type: string
+              description: Strong version tag for conditional updates.
+            HollyHR-Resource-ETag:
+              schema:
+                type: string
+              description:
+                Strong resource validator for If-Match conditional writes. Unlike the standard ETag
+                cache validator, hosting layers must preserve this value unchanged.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EmployerResponse"
+        "400":
+          description: Invalid request.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "401":
+          description: Missing, malformed, unknown, revoked, or expired API key.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "403":
+          description: Missing scope or plan entitlement.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "404":
+          description: Employer not found.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "409":
+          description: Conflict, such as a category change or archiving your own company.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "412":
+          description: If-Match does not match the current employer version.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "428":
+          description: If-Match header is required.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "429":
+          description: Rate limited. Responses include Retry-After and rate-limit metadata where available.
+          headers:
+            Retry-After:
+              schema:
+                type: string
+              description: Seconds to wait before retrying the request.
+            RateLimit-Limit:
+              schema:
+                type: string
+              description: Current route bucket limit.
+            RateLimit-Remaining:
+              schema:
+                type: string
+              description: Requests remaining in the current route bucket window.
+            RateLimit-Reset:
+              schema:
+                type: string
+              description: Seconds until the current route bucket resets.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+      x-hollyhr-domain-capabilities:
+        - organisation.employers.manage
   /org-units:
     get:
       operationId: listOrgUnits
@@ -14350,6 +16053,12 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorEnvelope"
+        "404":
+          description: Parent org unit not found.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
         "409":
           description:
             Conflict, such as duplicate active name, provider external-id conflict, or idempotency
@@ -14399,7 +16108,7 @@ paths:
       parameters:
         - schema:
             type: string
-            pattern: ^org_unit_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$
+            pattern: ^(?:org_unit_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+|unit_[0123456789abcdefghjkmnpqrstvwxyz]{12})$
             description: Encrypted public org-unit id.
           required: true
           description: Encrypted public org-unit id.
@@ -14507,7 +16216,7 @@ paths:
       parameters:
         - schema:
             type: string
-            pattern: ^org_unit_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$
+            pattern: ^(?:org_unit_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+|unit_[0123456789abcdefghjkmnpqrstvwxyz]{12})$
             description: Encrypted public org-unit id.
           required: true
           description: Encrypted public org-unit id.
@@ -14648,7 +16357,7 @@ paths:
       parameters:
         - schema:
             type: string
-            pattern: ^org_unit_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$
+            pattern: ^(?:org_unit_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+|unit_[0123456789abcdefghjkmnpqrstvwxyz]{12})$
             description: Encrypted public org-unit id.
           required: true
           description: Encrypted public org-unit id.
@@ -14770,7 +16479,7 @@ paths:
       parameters:
         - schema:
             type: string
-            pattern: ^org_unit_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$
+            pattern: ^(?:org_unit_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+|unit_[0123456789abcdefghjkmnpqrstvwxyz]{12})$
             description: Encrypted public org-unit id.
           required: true
           description: Encrypted public org-unit id.
@@ -15065,7 +16774,7 @@ paths:
       parameters:
         - schema:
             type: string
-            pattern: ^working_pattern_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$
+            pattern: ^(?:working_pattern_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+|wpat_[0123456789abcdefghjkmnpqrstvwxyz]{12})$
             description: Encrypted public working-pattern id.
           required: true
           description: Encrypted public working-pattern id.
@@ -15164,15 +16873,18 @@ paths:
         - Working Patterns
       summary: Update a working pattern
       description:
-        Updates one tenant-owned reusable working-pattern template. Requires Idempotency-Key
-        and If-Match headers. Archived working patterns cannot be edited.
+        "Updates one tenant-owned reusable working-pattern template. Requires Idempotency-Key
+        and If-Match headers. Archived working patterns cannot be edited. A working pattern anyone
+        has been assigned, for any past, current or future period, cannot be edited either, because
+        its days are the hours those people worked: create a new working pattern and assign that
+        instead."
       security:
         - ApiKeyAuth: []
       x-required-scope: working_patterns:write
       parameters:
         - schema:
             type: string
-            pattern: ^working_pattern_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$
+            pattern: ^(?:working_pattern_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+|wpat_[0123456789abcdefghjkmnpqrstvwxyz]{12})$
             description: Encrypted public working-pattern id.
           required: true
           description: Encrypted public working-pattern id.
@@ -15254,7 +16966,9 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorEnvelope"
         "409":
-          description: Conflict, such as duplicate name, archived template, or idempotency mismatch.
+          description:
+            Conflict, such as duplicate name, archived template, a template people have been
+            assigned, or idempotency mismatch.
           content:
             application/json:
               schema:
@@ -15312,7 +17026,7 @@ paths:
       parameters:
         - schema:
             type: string
-            pattern: ^working_pattern_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$
+            pattern: ^(?:working_pattern_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+|wpat_[0123456789abcdefghjkmnpqrstvwxyz]{12})$
             description: Encrypted public working-pattern id.
           required: true
           description: Encrypted public working-pattern id.
@@ -15746,8 +17460,14 @@ paths:
         - Reference Data
       summary: Create a time-off category
       description:
-        Creates one tenant-owned time-off category for future time-off records. Requires an
-        Idempotency-Key header. Duplicate names are rejected case-insensitively.
+        'Creates one tenant-owned time-off category for future time-off records. Requires an
+        Idempotency-Key header. Duplicate names are rejected case-insensitively. An active category
+        joins the company default leave policy at once with the allowance and carry-over sent, as a
+        type added in HollyHR does. `Capped` carry-over is refused (400): its limit is set in
+        HollyHR. A ready-made type such as Maternity Leave or Time Off in Lieu, by its name (with or
+        without "Leave") or a common short name such as TOIL, is refused (409): add it in HollyHR
+        so it gets HollyHR''s defaults. An allowance or `All` carry-over with `is_discretionary:
+        true` is refused (400): a type that takes nothing from a balance has neither.'
       security:
         - ApiKeyAuth: []
       x-required-scope: time_off:config:write
@@ -15851,7 +17571,7 @@ paths:
       parameters:
         - schema:
             type: string
-            pattern: ^toc_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$
+            pattern: ^(?:toc_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+|toc_[0123456789abcdefghjkmnpqrstvwxyz]{12})$
             description: Encrypted public time-off category id.
           required: true
           description: Encrypted public time-off category id.
@@ -15950,16 +17670,24 @@ paths:
         - Reference Data
       summary: Update a time-off category
       description:
-        Updates safe fields on one tenant-owned time-off category. Requires Idempotency-Key and
-        If-Match headers. Updating a category name affects future time-off records; historical
-        records keep their stored category label.
+        "Updates safe fields on one tenant-owned time-off category. Requires Idempotency-Key
+        and If-Match headers. Updating a category name affects future time-off records; historical
+        records keep their stored category label. `allowance_days` and `carry_over` change the
+        company default leave policy's rule for the type, as editing that policy in HollyHR does,
+        and balances are recalculated from it. A change HollyHR can't make cleanly is refused and
+        nothing in the request is applied: 400 for `Capped` carry-over (its limit is set in
+        HollyHR), a changed `is_discretionary`, an hour-based or time off in lieu allowance, time
+        off in lieu carry-over (always in full), or an allowance or carry-over on a type that takes
+        nothing from a balance; 409 when another active leave policy also includes the type, when
+        the type is switched off in the default policy, or when the change would leave no active
+        sickness type, or two. Values equal to the current ones are accepted and change nothing."
       security:
         - ApiKeyAuth: []
       x-required-scope: time_off:config:write
       parameters:
         - schema:
             type: string
-            pattern: ^toc_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$
+            pattern: ^(?:toc_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+|toc_[0123456789abcdefghjkmnpqrstvwxyz]{12})$
             description: Encrypted public time-off category id.
           required: true
           description: Encrypted public time-off category id.
@@ -16041,7 +17769,9 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorEnvelope"
         "409":
-          description: Conflict, such as duplicate category name or idempotency mismatch.
+          description:
+            Conflict, such as duplicate category name, idempotency mismatch, a type in more than
+            one active leave policy, or the only active sickness type.
           content:
             application/json:
               schema:
@@ -16091,14 +17821,15 @@ paths:
       description:
         Archives one tenant-owned time-off category by setting is_active to false. Requires
         Idempotency-Key and If-Match headers. The API does not hard-delete categories so historical
-        time-off records remain interpretable.
+        time-off records remain interpretable. The only active sickness type can't be archived
+        (409), because nobody could then report sickness.
       security:
         - ApiKeyAuth: []
       x-required-scope: time_off:config:write
       parameters:
         - schema:
             type: string
-            pattern: ^toc_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$
+            pattern: ^(?:toc_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+|toc_[0123456789abcdefghjkmnpqrstvwxyz]{12})$
             description: Encrypted public time-off category id.
           required: true
           description: Encrypted public time-off category id.
@@ -16174,7 +17905,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorEnvelope"
         "409":
-          description: Conflict, such as an idempotency mismatch.
+          description: Conflict, such as an idempotency mismatch or the only active sickness type.
           content:
             application/json:
               schema:
@@ -16430,7 +18161,7 @@ paths:
       parameters:
         - schema:
             type: string
-            pattern: ^wh_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$
+            pattern: ^(?:wh_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+|wh_[0123456789abcdefghjkmnpqrstvwxyz]{12})$
             description: Encrypted public webhook id.
           required: true
           description: Encrypted public webhook id.
@@ -16529,15 +18260,17 @@ paths:
         - Webhooks
       summary: Update a webhook
       description: Updates webhook name, URL, subscribed events, or active/disabled status. Requires
-        Idempotency-Key and either If-Match or HollyHR-Resource-If-Match. Signing secrets are not
-        returned.
+        Idempotency-Key and either If-Match or HollyHR-Resource-If-Match. Changing the URL also
+        needs the read scope for every event the webhook carries, before and after the change, and
+        for every delivery still queued or due a retry; otherwise it returns 403. Signing secrets
+        are not returned.
       security:
         - ApiKeyAuth: []
       x-required-scope: webhooks:manage
       parameters:
         - schema:
             type: string
-            pattern: ^wh_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$
+            pattern: ^(?:wh_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+|wh_[0123456789abcdefghjkmnpqrstvwxyz]{12})$
             description: Encrypted public webhook id.
           required: true
           description: Encrypted public webhook id.
@@ -16678,14 +18411,17 @@ paths:
         - Webhooks
       summary: Disable a webhook
       description: Disables one webhook. Requires Idempotency-Key and either If-Match or
-        HollyHR-Resource-If-Match. The webhook is retained for audit and delivery history.
+        HollyHR-Resource-If-Match. The disabled webhook keeps its audit and retained delivery
+        history. A REST hook subscription created by the HollyHR Zapier app that stays disabled for
+        30 days with no retained successful delivery is removed, after which its id returns 404;
+        other webhooks stay until deleted in Settings.
       security:
         - ApiKeyAuth: []
       x-required-scope: webhooks:manage
       parameters:
         - schema:
             type: string
-            pattern: ^wh_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$
+            pattern: ^(?:wh_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+|wh_[0123456789abcdefghjkmnpqrstvwxyz]{12})$
             description: Encrypted public webhook id.
           required: true
           description: Encrypted public webhook id.
@@ -16822,14 +18558,15 @@ paths:
       summary: Rotate a webhook signing secret
       description: Rotates the webhook signing secret. Requires an Idempotency-Key header. The new
         plaintext secret is returned once only; the previous secret remains valid for verification
-        overlap.
+        overlap. Needs the read scope for every subscribed event and every delivery still queued or
+        due a retry; otherwise it returns 403.
       security:
         - ApiKeyAuth: []
       x-required-scope: webhooks:manage
       parameters:
         - schema:
             type: string
-            pattern: ^wh_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$
+            pattern: ^(?:wh_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+|wh_[0123456789abcdefghjkmnpqrstvwxyz]{12})$
             description: Encrypted public webhook id.
           required: true
           description: Encrypted public webhook id.
@@ -16932,7 +18669,7 @@ paths:
       parameters:
         - schema:
             type: string
-            pattern: ^wh_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$
+            pattern: ^(?:wh_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+|wh_[0123456789abcdefghjkmnpqrstvwxyz]{12})$
             description: Encrypted public webhook id.
           required: true
           description: Encrypted public webhook id.
@@ -17037,7 +18774,7 @@ paths:
       parameters:
         - schema:
             type: string
-            pattern: ^wh_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$
+            pattern: ^(?:wh_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+|wh_[0123456789abcdefghjkmnpqrstvwxyz]{12})$
             description: Encrypted public webhook id.
           required: true
           description: Encrypted public webhook id.
@@ -17178,7 +18915,7 @@ paths:
       parameters:
         - schema:
             type: string
-            pattern: ^wh_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$
+            pattern: ^(?:wh_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+|wh_[0123456789abcdefghjkmnpqrstvwxyz]{12})$
             description: Encrypted public webhook id.
           required: true
           description: Encrypted public webhook id.
@@ -17256,7 +18993,7 @@ paths:
       parameters:
         - schema:
             type: string
-            pattern: ^wh_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$
+            pattern: ^(?:wh_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+|wh_[0123456789abcdefghjkmnpqrstvwxyz]{12})$
             description: Encrypted public webhook id.
           required: true
           description: Encrypted public webhook id.
@@ -17264,7 +19001,7 @@ paths:
           in: path
         - schema:
             type: string
-            pattern: ^whd_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$
+            pattern: ^(?:whd_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+|whd_[0123456789abcdefghjkmnpqrstvwxyz]{12})$
             description: Encrypted public webhook delivery id.
           required: true
           description: Encrypted public webhook delivery id.
@@ -17335,14 +19072,15 @@ paths:
       description:
         Resets a failed or retry-scheduled webhook delivery so the delivery worker retries it
         on the next due run. Requires an Idempotency-Key header. Prior attempt history is preserved
-        and no duplicate event or delivery row is created.
+        and no duplicate event or delivery row is created. Needs the read scope for the delivery's
+        event type; otherwise it returns 403.
       security:
         - ApiKeyAuth: []
       x-required-scope: webhooks:manage
       parameters:
         - schema:
             type: string
-            pattern: ^wh_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$
+            pattern: ^(?:wh_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+|wh_[0123456789abcdefghjkmnpqrstvwxyz]{12})$
             description: Encrypted public webhook id.
           required: true
           description: Encrypted public webhook id.
@@ -17350,7 +19088,7 @@ paths:
           in: path
         - schema:
             type: string
-            pattern: ^whd_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$
+            pattern: ^(?:whd_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+|whd_[0123456789abcdefghjkmnpqrstvwxyz]{12})$
             description: Encrypted public webhook delivery id.
           required: true
           description: Encrypted public webhook delivery id.

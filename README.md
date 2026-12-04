@@ -80,11 +80,14 @@ standard strong `ETag`, and never present a weak cache ETag as write-safe.
 ```ts
 import { createIdempotencyKey } from "@hollyhr/api-client";
 
+const pathParams = { personId: "7k3m9q2vx6rt" };
+const current = await hollyhr.get("/people/{personId}", { pathParams });
+
 await hollyhr.patch("/people/{personId}", {
-  pathParams: { personId: "7k3m9q2vx6rt" },
-  ifMatch: '"etag-from-read"',
+  pathParams,
+  ifMatch: current.etag,
   idempotencyKey: createIdempotencyKey("update_person"),
-  body: { job_title: "People Lead" },
+  body: { preferred_name: "Addie" },
 });
 ```
 
@@ -93,7 +96,7 @@ write-safe validator:
 
 ```bash
 export HOLLYHR_PERSON_ID="7k3m9q2vx6rt"
-export HOLLYHR_JOB_TITLE="People Lead"
+export HOLLYHR_PREFERRED_NAME="Addie"
 node node_modules/@hollyhr/api-client/examples/safe-update-person.mjs
 ```
 
@@ -108,7 +111,7 @@ an optional private response note.
 export HOLLYHR_TIME_OFF_ID="time_off_..."
 export HOLLYHR_TIME_OFF_DECISION="approve" # or decline
 # Optional for decline only:
-# export HOLLYHR_TIME_OFF_RESPONSE_NOTE="Private note of up to 512 characters"
+# export HOLLYHR_TIME_OFF_RESPONSE_NOTE="Private note of up to 2,000 characters"
 node node_modules/@hollyhr/api-client/examples/governed-time-off-decision.mjs
 ```
 
@@ -123,13 +126,13 @@ import { verifyWebhookSignature } from "@hollyhr/api-client";
 const valid = await verifyWebhookSignature({
   payload: rawBody,
   secret: process.env.HOLLYHR_WEBHOOK_SECRET!,
-  webhookIdHeader: request.headers.get("hollyhr-webhook-id")!,
   timestampHeader: request.headers.get("hollyhr-webhook-timestamp")!,
-  signatureHeader: request.headers.get("x-hollyhr-signature")!,
+  signatureHeader: request.headers.get("hollyhr-webhook-signature")!,
 });
 ```
 
-Reject deliveries when signature verification returns `false`.
+Reject deliveries when signature verification returns `false`. Versions up to
+`0.1.0-preview.6` rejected real deliveries; upgrade to `0.1.0-preview.7` or later.
 
 For a local payload file and captured HollyHR delivery headers:
 
@@ -137,8 +140,7 @@ For a local payload file and captured HollyHR delivery headers:
 export HOLLYHR_WEBHOOK_SECRET="whsec_..."
 export HOLLYHR_WEBHOOK_PAYLOAD_PATH="./payload.json"
 export HOLLYHR_WEBHOOK_SIGNATURE="v1=..."
-export HOLLYHR_WEBHOOK_TIMESTAMP="2026-06-23T12:00:00.000Z"
-export HOLLYHR_WEBHOOK_ID="evt_..."
+export HOLLYHR_WEBHOOK_TIMESTAMP="1781766000" # the delivery's, under 5 minutes old
 node node_modules/@hollyhr/api-client/examples/verify-webhook-signature.mjs
 ```
 
