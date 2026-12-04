@@ -1,7 +1,15 @@
 /**
  * @file Behavioural tests for the packaged governed time-off decision example.
  */
+import { spawnSync } from "node:child_process";
+import { copyFileSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import { runGovernedTimeOffDecision } from "../../examples/governed-time-off-decision.mjs";
 
 const sdkMocks = vi.hoisted(() => ({
   createHollyHrApiClient: vi.fn(),
@@ -15,37 +23,14 @@ vi.mock("@hollyhr/api-client", () => ({
   createIdempotencyKey: sdkMocks.createIdempotencyKey,
 }));
 
-const EXAMPLE_ENV_KEYS = [
-  "HOLLYHR_API_TOKEN",
-  "HOLLYHR_API_BASE_URL",
-  "HOLLYHR_TIME_OFF_ID",
-  "HOLLYHR_TIME_OFF_DECISION",
-  "HOLLYHR_TIME_OFF_RESPONSE_NOTE",
-] as const;
-
-const originalEnvironment = Object.fromEntries(
-  EXAMPLE_ENV_KEYS.map((key) => [key, process.env[key]]),
-) as Record<(typeof EXAMPLE_ENV_KEYS)[number], string | undefined>;
-
-const exampleUrl = new URL("../../examples/governed-time-off-decision.mjs", import.meta.url);
-let importSequence = 0;
-
-async function runExample(environment: Record<string, string | undefined> = {}) {
-  for (const key of EXAMPLE_ENV_KEYS) delete process.env[key];
-  Object.assign(process.env, {
+function runExample(environment: Record<string, string | undefined> = {}) {
+  return runGovernedTimeOffDecision({
     HOLLYHR_API_TOKEN: "hhr_test_example",
     HOLLYHR_API_BASE_URL: "https://acme.hollyhr.test/api/v1",
     HOLLYHR_TIME_OFF_ID: "time_off_123",
     HOLLYHR_TIME_OFF_DECISION: "decline",
+    ...environment,
   });
-  for (const [key, value] of Object.entries(environment)) {
-    if (value === undefined) delete process.env[key];
-    else process.env[key] = value;
-  }
-
-  vi.resetModules();
-  importSequence += 1;
-  return import(`${exampleUrl.href}?case=${importSequence}`);
 }
 
 describe("governed time-off decision example", () => {
@@ -63,12 +48,52 @@ describe("governed time-off decision example", () => {
   });
 
   afterEach(() => {
-    for (const key of EXAMPLE_ENV_KEYS) {
-      const value = originalEnvironment[key];
-      if (value === undefined) delete process.env[key];
-      else process.env[key] = value;
-    }
     vi.restoreAllMocks();
+  });
+
+  it("runs validation when invoked directly as a CLI", () => {
+    const fixture = realpathSync(mkdtempSync(join(tmpdir(), "hollyhr-sdk-cli-")));
+    try {
+      const example = join(fixture, "governed-time-off-decision.mjs");
+      copyFileSync(
+        fileURLToPath(new URL("../../examples/governed-time-off-decision.mjs", import.meta.url)),
+        example,
+      );
+      const sdk = join(fixture, "node_modules", "@hollyhr", "api-client");
+      mkdirSync(sdk, { recursive: true });
+      writeFileSync(
+        join(sdk, "package.json"),
+        JSON.stringify({ type: "module", exports: "./index.mjs" }),
+      );
+      writeFileSync(
+        join(sdk, "index.mjs"),
+        `
+        export function createHollyHrApiClient() {
+          throw new Error("SDK must not be called for invalid configuration");
+        }
+        export function createIdempotencyKey() {
+          throw new Error("SDK must not be called for invalid configuration");
+        }
+      `,
+      );
+      const result = spawnSync(process.execPath, [example], {
+        env: {
+          HOLLYHR_API_TOKEN: "hhr_test_example",
+          HOLLYHR_API_BASE_URL: "https://acme.hollyhr.test/api/v1",
+          HOLLYHR_TIME_OFF_ID: "time_off_123",
+          HOLLYHR_TIME_OFF_DECISION: "cancel",
+        },
+        encoding: "utf8",
+        timeout: 3000,
+      });
+      expect(result.error).toBeUndefined();
+      expect(result.status).toBe(1);
+      expect(result.stdout).toBe("");
+      expect(result.stderr).toContain("exactly approve or decline");
+      expect(result.stderr).not.toContain("SDK must not be called");
+    } finally {
+      rmSync(fixture, { recursive: true, force: true });
+    }
   });
 
   it("rejects an invalid decision before creating a client", async () => {

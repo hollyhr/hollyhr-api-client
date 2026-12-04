@@ -3,12 +3,9 @@
 Official preview TypeScript client for the HollyHR public API.
 
 - [Developer documentation](https://developers.hollyhr.com/)
-- [Versioned OpenAPI contract](./openapi/openapi.v1.yaml)
+- [SDK source and versioned OpenAPI contract](https://github.com/hollyhr/hollyhr-api-client)
 - [npm package](https://www.npmjs.com/package/@hollyhr/api-client)
-- [Runnable API, webhook and MCP examples](https://github.com/hollyhr/hollyhr-api-examples)
-- [Public Postman workspace](https://www.postman.com/hollyhr/workspace/hollyhr-public-api~73d93b69-5cda-44a4-b491-db7062f974bd/overview)
-- [Hosted MCP discovery](https://github.com/hollyhr/hollyhr-mcp)
-- [Issues](https://github.com/hollyhr/hollyhr-api-client/issues)
+- [SDK issues](https://github.com/hollyhr/hollyhr-api-client/issues)
 
 ## Install
 
@@ -76,7 +73,9 @@ for await (const person of hollyhr.paginate("/people", { query: { limit: 50 } })
 ## Safe writes
 
 Use idempotency keys for creates and other retryable writes. Use `If-Match`
-when updating resources that return an ETag.
+when updating resources that return a write-safe resource validator. SDK
+responses expose `HollyHR-Resource-ETag` as `response.etag`, fall back to a
+standard strong `ETag`, and never present a weak cache ETag as write-safe.
 
 ```ts
 import { createIdempotencyKey } from "@hollyhr/api-client";
@@ -89,7 +88,8 @@ await hollyhr.patch("/people/{personId}", {
 });
 ```
 
-The package includes a conditional update example that first reads the ETag:
+The package includes a conditional update example that first reads the
+write-safe validator:
 
 ```bash
 export HOLLYHR_PERSON_ID="7k3m9q2vx6rt"
@@ -100,7 +100,7 @@ node node_modules/@hollyhr/api-client/examples/safe-update-person.mjs
 ### Governed time-off decisions
 
 Approve or decline one pending standard time-off request only after fetching
-its current ETag. The operation requires an explicitly granted
+its current write-safe validator. The operation requires an explicitly granted
 `time_off:write` scope, `If-Match`, and an idempotency key. Decline may include
 an optional private response note.
 
@@ -112,7 +112,7 @@ export HOLLYHR_TIME_OFF_DECISION="approve" # or decline
 node node_modules/@hollyhr/api-client/examples/governed-time-off-decision.mjs
 ```
 
-The example stops if the read does not return an ETag and accepts only the
+The example stops if the read does not return a write-safe validator and accepts only the
 explicit `approve` or `decline` decision values.
 
 ## Webhook signatures
@@ -167,10 +167,6 @@ scopes, and examples:
 - https://developers.hollyhr.com/quickstart
 - https://developers.hollyhr.com/support
 
-## Contributing and releases
-
-See [CONTRIBUTING.md](./CONTRIBUTING.md) for the supported contribution path,
-[SECURITY.md](./SECURITY.md) for private vulnerability reporting and
-[RELEASING.md](./RELEASING.md) for the source-sync and version policy. Paul
-Gould is the accountable repository owner; executable changes must pass the
-repository CI check before merge.
+The public source repository carries the matching SDK source, OpenAPI contract,
+tests and release policy. Report SDK defects through GitHub issues. Use HollyHR
+developer support for account, credential, security or customer-data questions.
