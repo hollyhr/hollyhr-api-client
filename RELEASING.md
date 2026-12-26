@@ -12,6 +12,5 @@ For every release, HollyHR will:
 4. Publish that immutable version from the controlled HollyHR release source.
 5. Verify npm integrity, `latest`, documentation and source links.
 
-Preview versions remain prereleases even while the public API is in Public
-Preview. Stable `1.0` requires external adoption and contract confidence; it is
-not inferred from repository publication alone.
+REST API v1 is stable. The package follows semantic versioning on its own
+release cycle, and its `0.1.0-preview` versions are prereleases.

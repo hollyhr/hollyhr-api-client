@@ -14,5 +14,4 @@ Small documentation and example fixes are welcome. Public API contract changes
 must first ship through HollyHR's versioned API process; this repository does
 not independently define new server behaviour.
 
-The HollyHR maintainers review issues and pull requests. Paul Gould is the
-current accountable repository owner.
+The HollyHR maintainers review issues and pull requests.

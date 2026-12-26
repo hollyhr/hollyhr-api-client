@@ -1,6 +1,6 @@
 # HollyHR TypeScript SDK
 
-Official preview TypeScript client for the HollyHR public API.
+Official TypeScript client for the HollyHR REST API v1.
 
 - [Developer documentation](https://developers.hollyhr.com/)
 - [SDK source and versioned OpenAPI contract](https://github.com/hollyhr/hollyhr-api-client)
@@ -9,7 +9,7 @@ Official preview TypeScript client for the HollyHR public API.
 
 ## Install
 
-Install the public preview package from npm:
+Install the package from npm:
 
 ```bash
 pnpm add @hollyhr/api-client
@@ -18,16 +18,14 @@ pnpm add @hollyhr/api-client
 The package is ESM-only and supports Node.js 20+ plus runtimes with a standard
 `fetch` implementation.
 
-For unreleased changes, use a workspace dependency or a private tarball produced
-with `pnpm sdk:pack`. HollyHR publishes this package only from the official
-`@hollyhr` npm scope.
+HollyHR publishes this package only from the official `@hollyhr` npm scope.
 
 ## First call
 
 Set your tenant base URL and token:
 
 ```bash
-export HOLLYHR_API_BASE_URL="https://{workspace}.hollyhr.com/api/v1"
+export HOLLYHR_API_BASE_URL="https://app.hollyhr.com/api/v1"
 export HOLLYHR_API_TOKEN="hhr_live_..."
 ```
 
@@ -80,7 +78,7 @@ standard strong `ETag`, and never present a weak cache ETag as write-safe.
 ```ts
 import { createIdempotencyKey } from "@hollyhr/api-client";
 
-const pathParams = { personId: "7k3m9q2vx6rt" };
+const pathParams = { personId: "per_7k3m9q2vx6rt" };
 const current = await hollyhr.get("/people/{personId}", { pathParams });
 
 await hollyhr.patch("/people/{personId}", {
@@ -95,7 +93,7 @@ The package includes a conditional update example that first reads the
 write-safe validator:
 
 ```bash
-export HOLLYHR_PERSON_ID="7k3m9q2vx6rt"
+export HOLLYHR_PERSON_ID="per_7k3m9q2vx6rt"
 export HOLLYHR_PREFERRED_NAME="Addie"
 node node_modules/@hollyhr/api-client/examples/safe-update-person.mjs
 ```
@@ -104,11 +102,11 @@ node node_modules/@hollyhr/api-client/examples/safe-update-person.mjs
 
 Approve or decline one pending standard time-off request only after fetching
 its current write-safe validator. The operation requires an explicitly granted
-`time_off:write` scope, `If-Match`, and an idempotency key. Decline may include
+`time_off:decisions:write` scope, `If-Match`, and an idempotency key. Decline may include
 an optional private response note.
 
 ```bash
-export HOLLYHR_TIME_OFF_ID="time_off_..."
+export HOLLYHR_TIME_OFF_ID="tof_..."
 export HOLLYHR_TIME_OFF_DECISION="approve" # or decline
 # Optional for decline only:
 # export HOLLYHR_TIME_OFF_RESPONSE_NOTE="Private note of up to 2,000 characters"
@@ -154,16 +152,20 @@ import { HOLLYHR_API_OPERATION_BY_ID } from "@hollyhr/api-client";
 const listPeople = HOLLYHR_API_OPERATION_BY_ID.get("listPeople");
 ```
 
-The package is generated from `docs/api/openapi.v1.yaml` and includes helpers
+The package is generated from `openapi/openapi.v1.yaml` and includes helpers
 for request IDs, rate-limit headers, ETags, `If-Match`, idempotency keys,
 cursor pagination, typed API errors, and webhook signature verification.
 
-## Preview status
+## Stability
 
-This package is a prerelease client for HollyHR's public API, which is in
-Public Preview. The package is build-gated in CI and published from the
-official `@hollyhr` npm scope. Use the developer docs for current setup,
-scopes, and examples:
+REST API v1 is stable: apart from the operations marked beta, changes within it
+are additive for the lifetime of the version, and v1 keeps running for at least
+12 months after v2 is generally available. The developer docs' change policy
+lists the beta operations. HollyHR's hosted MCP server is separate, and is in
+Public Preview.
+
+This package is still a prerelease, so pin its version. Use the developer docs
+for current setup, scopes, and examples:
 
 - https://developers.hollyhr.com/typescript-sdk
 - https://developers.hollyhr.com/quickstart
